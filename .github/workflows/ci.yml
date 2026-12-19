@@ -61,9 +61,18 @@ jobs:
       - name: Verify Android project structure
         run: bash android/ci/check-project.sh
 
-      - name: Run unit tests & build Debug APK
+      - name: Run unit tests, render UI screenshots & build Debug APK
         working-directory: android
-        run: ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug
+        run: ./gradlew --no-daemon :app:recordRoborazziDebug :app:testDebugUnitTest :app:assembleDebug
+
+      - name: Upload UI screenshots artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: myvault-ui-screenshots
+          path: android/app/build/outputs/roborazzi/*.png
+          retention-days: 14
+          if-no-files-found: warn
 
       - name: Record Debug APK identity
         run: |
