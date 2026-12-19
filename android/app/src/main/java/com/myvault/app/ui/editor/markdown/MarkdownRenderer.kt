@@ -257,7 +257,7 @@ private fun BulletItemView(
         verticalAlignment = Alignment.Top,
     ) {
         Box(
-            modifier = Modifier.width(20.dp).padding(top = 9.5.dp),
+            modifier = Modifier.width(20.dp).padding(top = 7.dp),
             contentAlignment = Alignment.TopCenter,
         ) {
             when (block.depth) {
@@ -498,12 +498,17 @@ private fun CodeBlockView(
                 }
             }
             HorizontalDivider(thickness = 1.dp, color = colors.codeBorder)
-            Box(
-                modifier =
+            val isPlainText =
+                block.language.trim().lowercase().let { it.isEmpty() || it == "text" || it == "txt" || it == "plain" }
+            val codeBoxModifier =
+                if (isPlainText) {
+                    Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp)
+                } else {
                     Modifier.fillMaxWidth()
                         .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-            ) {
+                        .padding(horizontal = 14.dp, vertical = 12.dp)
+                }
+            Box(modifier = codeBoxModifier) {
                 Text(
                     text = highlighted,
                     style =
@@ -512,7 +517,7 @@ private fun CodeBlockView(
                             fontSize = 13.sp,
                             lineHeight = 20.sp,
                         ),
-                    softWrap = false,
+                    softWrap = isPlainText,
                 )
             }
         }

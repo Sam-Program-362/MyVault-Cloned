@@ -20,7 +20,7 @@ private val lightSyntaxColors =
     SyntaxColors(
         plain = Color(0xFF24292F),
         keyword = Color(0xFFCF222E),
-        string = Color(0xFF0A3069),
+        string = Color(0xFF0E6251),
         comment = Color(0xFF6E7781),
         number = Color(0xFF0550AE),
         function = Color(0xFF8250DF),
@@ -32,7 +32,7 @@ private val darkSyntaxColors =
         plain = Color(0xFFE6E5DF),
         keyword = Color(0xFFFF7B72),
         string = Color(0xFFA5D6FF),
-        comment = Color(0xFF7D8590),
+        comment = Color(0xFF919AA6),
         number = Color(0xFF79C0FF),
         function = Color(0xFFD2A8FF),
         decoratorOrType = Color(0xFFFFA657),

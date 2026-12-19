@@ -264,8 +264,6 @@ fun EntryEditorScreen(
                         icon = Icons.Rounded.MoreVert,
                         label = "More options",
                         palette = palette,
-                        active = pinned,
-                        activeColor = if (pinned) accent else palette.foreground,
                         onClick = { menuOpen = true },
                     )
                     DropdownMenu(
@@ -777,7 +775,7 @@ private fun WritePreviewPill(
     Box(contentAlignment = Alignment.Center) {
         Box(
             modifier =
-                Modifier.width(84.dp)
+                Modifier.width(92.dp)
                     .height(32.dp)
                     .border(1.dp, palette.line, RoundedCornerShape(8.dp))
         )
@@ -828,7 +826,7 @@ private fun PillSegment(
             },
     ) {
         Box(
-            modifier = Modifier.size(width = 38.dp, height = 28.dp).background(bg, RoundedCornerShape(6.dp)),
+            modifier = Modifier.size(width = 42.dp, height = 28.dp).background(bg, RoundedCornerShape(6.dp)),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
