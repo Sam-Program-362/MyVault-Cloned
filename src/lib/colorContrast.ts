@@ -82,11 +82,18 @@ export function contrastRatio(a: RGB, b: RGB): number {
 
 export function accessibleSpaceChipColors(rawHex: string): SpaceChipColors {
   const raw = parseHex(rawHex);
-  const lum = relativeLuminance(raw);
   const slate900: RGB = [15, 23, 42];
-  const fill = lum >= 0.16 && lum <= 0.35 ? lerpRgb(raw, slate900, 0.22) : raw;
-  const fgRgb: RGB =
-    relativeLuminance(fill) > 0.35 ? [23, 23, 23] : [255, 255, 255];
+  const darkInk: RGB = [23, 23, 23];
+  const white: RGB = [255, 255, 255];
+  let fill = raw;
+  let fgRgb: RGB =
+    contrastRatio(fill, darkInk) >= contrastRatio(fill, white) ? darkInk : white;
+  let t = 0;
+  while (contrastRatio(fill, fgRgb) < 4.6 && t < 0.7) {
+    t = Math.min(0.7, t + 0.08);
+    fill = lerpRgb(raw, slate900, t);
+    fgRgb = white;
+  }
   return {
     bg: toHex(fill),
     fg: toHex(fgRgb),
