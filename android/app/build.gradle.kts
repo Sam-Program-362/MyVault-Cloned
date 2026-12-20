@@ -10,7 +10,7 @@ plugins {
 }
 
 // Signing credentials are supplied by CI through environment variables /
-// GitHub Actions secrets (see .github/workflows/android-apk.yml), or can
+// GitHub Actions secrets (see .github/workflows/release-and-snapshots.yml), or can
 // be provided locally via android/keystore.properties (not committed).
 val keystorePropertiesFile = rootProject.file("keystore.properties")
 val keystoreProperties = Properties()
@@ -107,6 +107,9 @@ android {
             isIncludeAndroidResources = true
             all {
                 it.systemProperties["robolectric.pixelCopyRenderMode"] = "hardware"
+                it.systemProperties["robolectric.dependency.repo.url"] =
+                    "https://maven-central.storage-download.googleapis.com/maven2"
+                it.systemProperties["robolectric.dependency.repo.id"] = "google-maven-central"
             }
         }
     }
