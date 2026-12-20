@@ -445,7 +445,6 @@ private fun EntryListRow(
     val preview = remember(entry.content) { listTextPreview(entry.content) }
     val summaryPreview = remember(entry.content) { plainTextPreview(entry.content) }
     val pinTint = if (dark) Color(0xFFA5B4FC) else Color(0xFF4F46E5)
-    val summaryPreview = remember(entry.content) { plainTextPreview(entry.content) }
     val chevronRotation by
         animateFloatAsState(
             if (expanded) 180f else 0f,
@@ -831,6 +830,7 @@ private fun EntryCard(
     onClick: () -> Unit,
 ) {
     val pinTint = if (dark) Color(0xFFA5B4FC) else Color(0xFF4F46E5)
+    val summaryPreview = remember(entry.content) { plainTextPreview(entry.content) }
     Surface(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth().testTag("entry-card-${entry.id}"),
