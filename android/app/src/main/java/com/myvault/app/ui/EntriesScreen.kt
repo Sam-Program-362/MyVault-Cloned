@@ -443,7 +443,9 @@ private fun EntryListRow(
     var expanded by rememberSaveable(entry.id) { mutableStateOf(false) }
     val title = entry.title.ifBlank { "Untitled entry" }
     val preview = remember(entry.content) { listTextPreview(entry.content) }
+    val summaryPreview = remember(entry.content) { plainTextPreview(entry.content) }
     val pinTint = if (dark) Color(0xFFA5B4FC) else Color(0xFF4F46E5)
+    val summaryPreview = remember(entry.content) { plainTextPreview(entry.content) }
     val chevronRotation by
         animateFloatAsState(
             if (expanded) 180f else 0f,
@@ -486,7 +488,7 @@ private fun EntryListRow(
                         }
                     }
                     Text(
-                        plainTextPreview(entry.content).ifBlank { "No content yet." },
+                        summaryPreview.ifBlank { "No content yet." },
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 13.sp,
                         lineHeight = 18.sp,
@@ -878,7 +880,7 @@ private fun EntryCard(
                     }
                 }
                 Text(
-                    plainTextPreview(entry.content).ifBlank { "No content yet." },
+                    summaryPreview.ifBlank { "No content yet." },
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 13.sp,
                     lineHeight = 18.sp,
@@ -955,9 +957,10 @@ private fun accessibleTagChipColors(
 ): TagChipColors {
     if (selected) {
         val fill =
-            if (baseColor.luminance() > 0.22f) lerp(baseColor, Color(0xFF0F172A), 0.32f)
+            if (baseColor.luminance() in 0.18f..0.45f) lerp(baseColor, Color(0xFF0F172A), 0.34f)
             else baseColor
-        return TagChipColors(container = fill, content = Color.White, border = Color.Transparent)
+        val content = if (fill.luminance() > 0.179f) Color(0xFF0F172A) else Color.White
+        return TagChipColors(container = fill, content = content, border = Color.Transparent)
     }
     return if (dark) {
         val container = lerp(Color(0xFF1A1A1E), baseColor, 0.26f)
@@ -966,18 +969,26 @@ private fun accessibleTagChipColors(
         TagChipColors(container = container, content = content, border = border)
     } else {
         val container = lerp(Color.White, baseColor, 0.12f)
-        val content = lerp(baseColor, Color(0xFF0F172A), 0.35f)
+        val darkenFactor = if (baseColor.luminance() > 0.35f) 0.62f else 0.35f
+        val content = lerp(baseColor, Color(0xFF0F172A), darkenFactor)
         val border = baseColor.copy(alpha = 0.24f)
         TagChipColors(container = container, content = content, border = border)
     }
 }
 
+private val previewImageRegex = Regex("""!\[[^\]\n]*]\([^)\n]*\)""")
+private val previewLinkRegex = Regex("""\[([^\]\n]*)]\([^)\n]*\)""")
+private val previewLeadingMarkdownRegex = Regex("""(?m)^\s{0,3}(?:#{1,6}|[-*+]|\d+\.|>)\s+""")
+private val previewInlineSyntaxRegex = Regex("""[*_`~]""")
+private val previewNewlinesRegex = Regex("""\n+""")
+private val previewSpacesRegex = Regex("""\s+""")
+
 private fun plainTextPreview(markdown: String): String =
     markdown
-        .replace(Regex("!\[.*?]\(.*?\)"), "")
-        .replace(Regex("\[(.*?)]\(.*?\)"), "$1")
-        .replace(Regex("(?m)^\s{0,3}(?:#{1,6}|[-*+]|\d+\.|>)\s+"), "")
-        .replace(Regex("[*_`~]"), "")
-        .replace(Regex("\n+"), " · ")
-        .replace(Regex("\s+"), " ")
+        .replace(previewImageRegex, "")
+        .replace(previewLinkRegex, "$1")
+        .replace(previewLeadingMarkdownRegex, "")
+        .replace(previewInlineSyntaxRegex, "")
+        .replace(previewNewlinesRegex, " · ")
+        .replace(previewSpacesRegex, " ")
         .trim()
