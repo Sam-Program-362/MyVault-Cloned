@@ -14,6 +14,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.myvault.app.data.AppSettings
+import com.myvault.app.data.EntryEntity
+import com.myvault.app.data.EntryTagCrossRef
 import com.myvault.app.data.SpaceEntity
 import com.myvault.app.data.StoredMediaItem
 import com.myvault.app.data.TagEntity
@@ -63,8 +65,9 @@ class VisualSnapshotTest {
     """.trimIndent()
 
     private val sampleSpaces = listOf(
-        SpaceEntity(id = "s-work", name = "Work", icon = "💼", color = "#4F46E5", sortOrder = 0, createdAt = 1L),
-        SpaceEntity(id = "s-recipes", name = "Recipes", icon = "🍳", color = "#047857", sortOrder = 1, createdAt = 2L),
+        SpaceEntity(id = "s-work", name = "Work", description = "Engineering notes & specs", icon = "💼", color = "#4F46E5", sortOrder = 0, createdAt = 1L),
+        SpaceEntity(id = "s-recipes", name = "Recipes", description = "Weeknight favorites", icon = "🍳", color = "#047857", sortOrder = 1, createdAt = 2L),
+        SpaceEntity(id = "s-ideas", name = "Ideas", description = "Product sketches", icon = "💡", color = "#B45309", sortOrder = 2, createdAt = 3L),
     )
 
     private val sampleTags = listOf(
@@ -74,6 +77,158 @@ class VisualSnapshotTest {
         TagEntity(id = "t4", name = "Sprint-Global", spaceId = null, color = "#1E3A8A", textColor = "#DBEAFE", createdAt = 4L),
         TagEntity(id = "t5", name = "Dinner", spaceId = "s-recipes", color = "#0F766E", textColor = "#CCFBF1", reusable = false, createdAt = 5L),
     )
+
+    private val sampleEntries = listOf(
+        EntryEntity(
+            id = "e1",
+            spaceId = "s-work",
+            title = "Release Checklist v1.1",
+            content = "# Ship Criteria\nVerify Room v2 migration, tag scopes, and offline media cleanup before tagging.",
+            pinned = true,
+            createdAt = 1_700_000_000_000L,
+            updatedAt = 1_700_000_100_000L,
+        ),
+        EntryEntity(
+            id = "e2",
+            spaceId = "s-work",
+            title = "Markdown Renderer Notes",
+            content = "Native Compose blocks for headings, syntax-highlighted code cards, and framed image previews.",
+            pinned = false,
+            createdAt = 1_700_000_050_000L,
+            updatedAt = 1_700_000_090_000L,
+        ),
+        EntryEntity(
+            id = "e3",
+            spaceId = "s-recipes",
+            title = "Garlic Butter Ramen",
+            content = "Simmer broth with ginger, toasted sesame oil, soft-boiled egg, and scallions.",
+            pinned = false,
+            createdAt = 1_700_000_020_000L,
+            updatedAt = 1_700_000_080_000L,
+        ),
+    )
+
+    private val sampleRefs = listOf(
+        EntryTagCrossRef("e1", "t1"),
+        EntryTagCrossRef("e1", "t3"),
+        EntryTagCrossRef("e2", "t2"),
+        EntryTagCrossRef("e3", "t5"),
+    )
+
+    @Test
+    fun spacesHomeDark() {
+        val settings = AppSettings(mode = "dark")
+        composeRule.setContent {
+            VaultTheme(settings = settings, forceDarkSystemBars = true) {
+                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+                    VaultBackdrop(settings = settings, dark = true, splash = true)
+                    SpacesScreen(
+                        appName = settings.appName,
+                        spaces = sampleSpaces,
+                        entries = sampleEntries,
+                        onOpen = {},
+                        onSettings = {},
+                        onCreate = { _, _, _, _ -> },
+                        onUpdate = { _, _, _, _, _ -> },
+                        onDelete = {},
+                    )
+                }
+            }
+        }
+        composeRule.mainClock.advanceTimeBy(500)
+        composeRule.waitForIdle()
+        composeRule.onRoot().captureRoboImage("build/outputs/roborazzi/spaces_home_dark.png")
+    }
+
+    @Test
+    fun entriesCardsDark() {
+        val settings = AppSettings(mode = "dark")
+        composeRule.setContent {
+            VaultTheme(settings = settings) {
+                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+                    EntriesScreen(
+                        appName = settings.appName,
+                        spaces = sampleSpaces,
+                        selectedSpaceId = "s-work",
+                        entries = sampleEntries,
+                        tags = sampleTags,
+                        tagRefs = sampleRefs,
+                        onSelectSpace = {},
+                        onBack = {},
+                        onSettings = {},
+                        onNewSpace = { _, _, _, _ -> },
+                        onNewEntry = {},
+                        onOpenEntry = {},
+                        entryLayout = "cards",
+                        onEntryLayoutChange = {},
+                    )
+                }
+            }
+        }
+        composeRule.mainClock.advanceTimeBy(400)
+        composeRule.waitForIdle()
+        composeRule.onRoot().captureRoboImage("build/outputs/roborazzi/entries_cards_dark.png")
+    }
+
+    @Test
+    fun entriesCardsLight() {
+        val settings = AppSettings(mode = "light")
+        composeRule.setContent {
+            VaultTheme(settings = settings) {
+                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+                    EntriesScreen(
+                        appName = settings.appName,
+                        spaces = sampleSpaces,
+                        selectedSpaceId = "s-work",
+                        entries = sampleEntries,
+                        tags = sampleTags,
+                        tagRefs = sampleRefs,
+                        onSelectSpace = {},
+                        onBack = {},
+                        onSettings = {},
+                        onNewSpace = { _, _, _, _ -> },
+                        onNewEntry = {},
+                        onOpenEntry = {},
+                        entryLayout = "cards",
+                        onEntryLayoutChange = {},
+                    )
+                }
+            }
+        }
+        composeRule.mainClock.advanceTimeBy(400)
+        composeRule.waitForIdle()
+        composeRule.onRoot().captureRoboImage("build/outputs/roborazzi/entries_cards_light.png")
+    }
+
+    @Test
+    fun entriesListDark() {
+        val settings = AppSettings(mode = "dark")
+        composeRule.setContent {
+            VaultTheme(settings = settings) {
+                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+                    EntriesScreen(
+                        appName = settings.appName,
+                        spaces = sampleSpaces,
+                        selectedSpaceId = "s-work",
+                        entries = sampleEntries,
+                        tags = sampleTags,
+                        tagRefs = sampleRefs,
+                        onSelectSpace = {},
+                        onBack = {},
+                        onSettings = {},
+                        onNewSpace = { _, _, _, _ -> },
+                        onNewEntry = {},
+                        onOpenEntry = {},
+                        entryLayout = "list",
+                        onEntryLayoutChange = {},
+                    )
+                }
+            }
+        }
+        composeRule.mainClock.advanceTimeBy(400)
+        composeRule.waitForIdle()
+        composeRule.onRoot().captureRoboImage("build/outputs/roborazzi/entries_list_dark.png")
+    }
 
     @Test
     fun editorWritingDark() {
