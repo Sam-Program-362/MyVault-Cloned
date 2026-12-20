@@ -62,6 +62,7 @@ fun MyVaultApp(vault: VaultViewModel) {
     val refs by vault.tagRefs.collectAsState()
     val editor by vault.editor.collectAsState()
     val busy by vault.busy.collectAsState()
+    val storedMedia by vault.storedMedia.collectAsState()
     var screen by rememberSaveable { mutableStateOf("spaces") }
     var settingsReturn by rememberSaveable { mutableStateOf("spaces") }
     var selectedSpaceId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -98,6 +99,23 @@ fun MyVaultApp(vault: VaultViewModel) {
     LaunchedEffect(vault) {
         vault.messages.collect { snackbar.showSnackbar(it, duration = SnackbarDuration.Long) }
     }
+    val inlineImagePicker =
+        rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) {
+                vault.copyInlineImage(uri) { localUri, caption ->
+                    val current = vault.currentDraft()
+                    if (current != null && current.id == importTarget) {
+                        val start = selectionStart.coerceIn(0, current.content.length)
+                        val end = selectionEnd.coerceIn(start, current.content.length)
+                        val prefix = if (start > 0 && current.content[start - 1] != '\n') "\n\n" else if (start > 0) "\n" else ""
+                        val suffix = if (end < current.content.length && current.content[end] != '\n') "\n\n" else "\n"
+                        val snippet = "${prefix}![${caption}](${localUri})${suffix}"
+                        val next = current.content.replaceRange(start, end, snippet)
+                        applyImportedText(next, null, start + snippet.length)
+                    }
+                }
+            }
+        }
     val coverPicker =
         rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             uri?.let(vault::setCover)
@@ -197,6 +215,12 @@ fun MyVaultApp(vault: VaultViewModel) {
                                 textPicker.launch(arrayOf("text/*", "application/octet-stream"))
                             },
                             onDelete = { confirmDelete = true },
+                            onInsertImage = { selection: TextRange ->
+                                importTarget = entry.id
+                                selectionStart = selection.min
+                                selectionEnd = selection.max
+                                inlineImagePicker.launch(arrayOf("image/*"))
+                            },
                         )
                     }
                     if (showTags)
@@ -406,6 +430,10 @@ fun MyVaultApp(vault: VaultViewModel) {
                             )
                         },
                         visible = screen == "settings",
+                        storedMedia = storedMedia,
+                        onDeleteStoredMedia = vault::deleteStoredMedia,
+                        onCleanupUnusedMedia = vault::cleanupUnusedMedia,
+                        onRefreshStorage = vault::refreshStoredMedia,
                     )
                 }
                 SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(16.dp))

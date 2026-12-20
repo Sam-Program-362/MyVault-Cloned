@@ -11,10 +11,33 @@ import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+data class StoredMediaItem(
+    val fileName: String,
+    val uri: String,
+    val sizeBytes: Long,
+    val lastModified: Long,
+    val inUse: Boolean,
+    val usageLabel: String,
+)
+
 /** Selected images are copied immediately; document-picker grants need not survive a reboot. */
 class MediaFiles(private val context: Context) {
     companion object {
         private const val MAX_IMAGE_BYTES = 12 * 1024 * 1024
+
+        private val markdownImageRegex = Regex("""!\[[^]]*]\(([^)\s]+)(?:\s+"[^"]*")?\)""")
+
+        fun extractMarkdownImageReferences(content: String): Set<String> =
+            markdownImageRegex.findAll(content).map { it.groupValues[1].trim() }.filter { it.isNotEmpty() }.toSet()
+
+        fun formatFileSize(bytes: Long): String {
+            if (bytes <= 0L) return "0 B"
+            if (bytes < 1024L) return "$bytes B"
+            val kb = bytes / 1024.0
+            if (kb < 1024.0) return String.format(java.util.Locale.US, "%.1f KB", kb)
+            val mb = kb / 1024.0
+            return String.format(java.util.Locale.US, "%.1f MB", mb)
+        }
 
         /** Coil 2 does not decode data URIs itself. Older imported settings can still contain one. */
         fun displayModel(reference: String?): Any? {
@@ -119,6 +142,67 @@ class MediaFiles(private val context: Context) {
                 file.delete()
                 throw error
             }
+        }
+
+    suspend fun listStoredMedia(
+        coverAndWallpaperRefs: Set<String>,
+        markdownRefs: Set<String>,
+    ): List<StoredMediaItem> =
+        withContext(Dispatchers.IO) {
+            val files = imageDir.listFiles()?.filter { it.isFile } ?: emptyList()
+            files
+                .map { file ->
+                    val uriStr = Uri.fromFile(file).toString()
+                    val absPath = file.absolutePath
+                    val isCoverOrWallpaper =
+                        coverAndWallpaperRefs.any { it == uriStr || it == absPath }
+                    val isInNote = markdownRefs.any { it == uriStr || it == absPath }
+                    val inUse = isCoverOrWallpaper || isInNote
+                    val label =
+                        when {
+                            isCoverOrWallpaper && isInNote -> "Cover & note"
+                            isCoverOrWallpaper -> "Cover / wallpaper"
+                            isInNote -> "In note"
+                            else -> "Unused"
+                        }
+                    StoredMediaItem(
+                        fileName = file.name,
+                        uri = uriStr,
+                        sizeBytes = file.length(),
+                        lastModified = file.lastModified(),
+                        inUse = inUse,
+                        usageLabel = label,
+                    )
+                }
+                .sortedWith(compareBy<StoredMediaItem> { it.inUse }.thenByDescending { it.lastModified })
+        }
+
+    suspend fun deleteStoredFile(fileName: String): Boolean =
+        withContext(Dispatchers.IO) {
+            require(!fileName.contains("/") && !fileName.contains("\\") && !fileName.contains("..")) {
+                "Invalid file name."
+            }
+            val target = File(imageDir, fileName)
+            if (target.isFile) target.delete() else false
+        }
+
+    suspend fun deleteUnusedFiles(referencedUris: Set<String>): Pair<Int, Long> =
+        withContext(Dispatchers.IO) {
+            val files = imageDir.listFiles()?.filter { it.isFile } ?: emptyList()
+            var count = 0
+            var bytes = 0L
+            for (file in files) {
+                val uriStr = Uri.fromFile(file).toString()
+                val absPath = file.absolutePath
+                if (referencedUris.none { it == uriStr || it == absPath }) {
+                    val size = file.length()
+                    if (file.delete()) {
+                        count += 1
+                        bytes += size
+                    }
+                }
+            }
+            count to bytes
         }
 
     private fun newFile(mime: String?): File {
