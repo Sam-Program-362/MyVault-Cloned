@@ -2,23 +2,31 @@ package com.myvault.app.ui
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -35,12 +43,70 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.myvault.app.data.TagEntity
 import com.myvault.app.data.TagIdentity
+
+internal val tagPaletteColors =
+    listOf(
+        "#4F46E5",
+        "#DB2777",
+        "#B45309",
+        "#047857",
+        "#0E7490",
+        "#7C3AED",
+        "#DC2626",
+        "#0369A1",
+    )
+
+@Composable
+fun TagColorChoices(selected: String, onChoose: (String) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        tagPaletteColors.chunked(4).forEach { rowColors ->
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                rowColors.forEach { hex ->
+                    val swatch = parseColor(hex)
+                    val isSelected = selected.equals(hex, ignoreCase = true)
+                    val checkColor =
+                        if (swatch.luminance() > 0.25f) Color(0xFF111111) else Color.White
+                    IconButton(
+                        onClick = { onChoose(hex) },
+                        modifier =
+                            Modifier.size(48.dp).semantics {
+                                contentDescription = "Tag color $hex"
+                                stateDescription = if (isSelected) "Selected" else "Not selected"
+                            },
+                    ) {
+                        Surface(
+                            shape = CircleShape,
+                            color = swatch,
+                            modifier = Modifier.size(32.dp),
+                        ) {
+                            if (isSelected) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        Icons.Default.Check,
+                                        contentDescription = null,
+                                        tint = checkColor,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
 
 @Composable
 fun TagScopeBadge(
@@ -124,7 +190,7 @@ fun TagPickerContent(
     onCreate: (String, String, Boolean, String?) -> Unit,
 ) {
     var query by rememberSaveable { mutableStateOf(initialQuery) }
-    var color by rememberSaveable { mutableStateOf(paletteColors.first()) }
+    var color by rememberSaveable { mutableStateOf(tagPaletteColors.first()) }
     var reusable by rememberSaveable { mutableStateOf(true) }
     var localScopeSelected by rememberSaveable(currentSpaceId) { mutableStateOf(false) }
 
@@ -162,47 +228,64 @@ fun TagPickerContent(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 13.sp,
             )
-        }
-        available.forEach { tag ->
-            Row(
-                Modifier.fillMaxWidth()
-                    .heightIn(min = 48.dp)
-                    .clickable { onSelect(tag) }
-                    .padding(vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Surface(color = parseColor(tag.color), shape = MaterialTheme.shapes.small) {
-                    Text(
-                        tag.name,
-                        color = parseColor(tag.textColor, Color.White),
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+        } else {
+            Text(
+                if (queryKey.isEmpty()) "Suggested tags" else "Existing tags",
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            available.forEach { tag ->
+                Row(
+                    Modifier.fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .clickable { onSelect(tag) }
+                        .padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Surface(color = parseColor(tag.color), shape = MaterialTheme.shapes.small) {
+                        Text(
+                            tag.name,
+                            color = parseColor(tag.textColor, Color.White),
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    TagScopeBadge(
+                        isGlobal = tag.isGlobal,
+                        spaceName = if (tag.isGlobal) null else currentSpaceName,
                     )
-                }
-                Spacer(Modifier.width(8.dp))
-                TagScopeBadge(isGlobal = tag.isGlobal)
-                if (!tag.reusable) {
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        "One-off",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontSize = 12.sp,
-                    )
+                    if (!tag.reusable) {
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            "One-off",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 12.sp,
+                        )
+                    }
                 }
             }
         }
         if (queryKey.isNotEmpty()) {
             HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
             if (currentSpaceId != null) {
-                Text(
-                    "Tag scope",
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        "Tag scope",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        "Global shows in all spaces · Local stays in ${currentSpaceName?.takeIf { it.isNotBlank() } ?: "this space"}",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(
                         selected = !localScopeSelected,
@@ -247,7 +330,7 @@ fun TagPickerContent(
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 14.sp,
                 )
-                ColorChoices(color) { color = it }
+                TagColorChoices(color) { color = it }
                 Row(
                     Modifier.fillMaxWidth().heightIn(min = 48.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -255,6 +338,11 @@ fun TagPickerContent(
                     Checkbox(
                         checked = reusable,
                         onCheckedChange = { reusable = it },
+                        colors =
+                            CheckboxDefaults.colors(
+                                checkedColor = Color(0xFF4F46E5),
+                                checkmarkColor = Color.White,
+                            ),
                         modifier =
                             Modifier.semantics { contentDescription = "Save tag for future entries" },
                     )

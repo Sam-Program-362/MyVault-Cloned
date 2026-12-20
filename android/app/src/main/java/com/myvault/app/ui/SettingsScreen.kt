@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -28,6 +29,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -40,7 +42,9 @@ import androidx.compose.material.icons.filled.Sell
 import androidx.compose.material.icons.filled.Upload
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -65,6 +69,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -323,6 +328,10 @@ fun TagsSettingsPanel(
     onRequestDelete: (TagEntity) -> Unit,
 ) {
     var filter by rememberSaveable { mutableStateOf("all") }
+    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val cardColor = if (isDark) Color(0xFF262626) else Color(0xFFF8F8F6)
+    val saveBg = if (isDark) Color(0xFF2E2B5F) else Color(0xFFE0E7FF)
+    val saveFg = if (isDark) Color(0xFFC7D2FE) else Color(0xFF3730A3)
     val spaceNames = remember(spaces) { spaces.associate { it.id to it.name } }
     val globalCount = tags.count { it.isGlobal }
     val localCount = tags.size - globalCount
@@ -334,7 +343,11 @@ fun TagsSettingsPanel(
         }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
             Column(Modifier.weight(1f)) {
                 Text(
                     "Your tags",
@@ -347,15 +360,24 @@ fun TagsSettingsPanel(
                     fontSize = 13.sp,
                 )
             }
-            IconButton(
+            Button(
                 onClick = onCreateClick,
-                modifier = Modifier.size(48.dp),
+                modifier = Modifier.heightIn(min = 48.dp),
+                shape = RoundedCornerShape(12.dp),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                colors =
+                    ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFF4F46E5),
+                        contentColor = Color.White,
+                    ),
             ) {
                 Icon(
                     Icons.Default.Add,
-                    "Create tag",
-                    modifier = Modifier.size(20.dp),
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
                 )
+                Spacer(Modifier.width(4.dp))
+                Text("New", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
             }
         }
 
@@ -396,16 +418,16 @@ fun TagsSettingsPanel(
         filteredTags.forEach { tag ->
             Surface(
                 shape = MaterialTheme.shapes.medium,
-                color = MaterialTheme.colorScheme.surface,
+                color = cardColor,
                 border =
                     BorderStroke(
                         1.dp,
-                        MaterialTheme.colorScheme.outline.copy(alpha = 0.2f),
+                        MaterialTheme.colorScheme.outline.copy(alpha = 0.22f),
                     ),
             ) {
                 Row(
                     Modifier.fillMaxWidth()
-                        .padding(start = 12.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
+                        .padding(start = 12.dp, top = 10.dp, bottom = 10.dp, end = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(
@@ -442,12 +464,21 @@ fun TagsSettingsPanel(
                         )
                     }
                     if (!tag.reusable) {
-                        TextButton(
+                        Button(
                             onClick = { onSetReusable(tag, true) },
                             modifier = Modifier.heightIn(min = 48.dp),
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                            colors =
+                                ButtonDefaults.buttonColors(
+                                    containerColor = saveBg,
+                                    contentColor = saveFg,
+                                ),
+                            elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp),
                         ) {
-                            Text("Save")
+                            Text("Save", fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
                         }
+                        Spacer(Modifier.width(8.dp))
                     }
                     IconButton(
                         onClick = { onRequestDelete(tag) },
@@ -456,6 +487,7 @@ fun TagsSettingsPanel(
                         Icon(
                             Icons.Default.DeleteOutline,
                             "Delete ${tag.name} tag",
+                            modifier = Modifier.size(22.dp),
                         )
                     }
                 }
@@ -683,7 +715,7 @@ fun TagCreateDialog(
     onCreate: (String, String, Boolean, String?) -> Unit,
 ) {
     var name by rememberSaveable { mutableStateOf("") }
-    var color by rememberSaveable { mutableStateOf(paletteColors.first()) }
+    var color by rememberSaveable { mutableStateOf(tagPaletteColors.first()) }
     var reusable by rememberSaveable { mutableStateOf(true) }
     var selectedSpaceId by rememberSaveable { mutableStateOf<String?>(null) }
 
@@ -699,7 +731,7 @@ fun TagCreateDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                ColorChoices(color) { color = it }
+                TagColorChoices(color) { color = it }
                 if (spaces.isNotEmpty()) {
                     Text(
                         "Scope",
@@ -744,6 +776,11 @@ fun TagCreateDialog(
                     Checkbox(
                         checked = reusable,
                         onCheckedChange = { reusable = it },
+                        colors =
+                            CheckboxDefaults.colors(
+                                checkedColor = Color(0xFF4F46E5),
+                                checkmarkColor = Color.White,
+                            ),
                         modifier =
                             Modifier.semantics {
                                 contentDescription = "Save tag for future entries"
