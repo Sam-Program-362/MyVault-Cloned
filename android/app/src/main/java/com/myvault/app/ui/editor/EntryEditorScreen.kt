@@ -162,6 +162,7 @@ fun EntryEditorScreen(
     onRemoveTag: (TagEntity) -> Unit,
     onImport: (TextRange) -> Unit,
     onDelete: () -> Unit,
+    onInsertImage: (TextRange) -> Unit = {},
     modifier: Modifier = Modifier,
     accent: Color = MaterialTheme.colorScheme.primary,
     externalUpdate: EditorContentUpdate? = null,
@@ -313,6 +314,27 @@ fun EntryEditorScreen(
                             onClick = {
                                 menuOpen = false
                                 onChooseCover()
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    "Insert image into note",
+                                    color = palette.foreground,
+                                    fontSize = 14.sp,
+                                )
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    Icons.Rounded.AddPhotoAlternate,
+                                    contentDescription = null,
+                                    tint = palette.muted,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            },
+                            onClick = {
+                                menuOpen = false
+                                onInsertImage(editorValue.selection)
                             },
                         )
                         DropdownMenuItem(

@@ -78,6 +78,7 @@ import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import com.myvault.app.data.AppSettings
 import com.myvault.app.data.MediaFiles
+import com.myvault.app.data.StoredMediaItem
 import com.myvault.app.data.TagEntity
 import kotlin.math.roundToInt
 
@@ -94,6 +95,10 @@ fun SettingsScreen(
     onExport: () -> Unit,
     onImport: () -> Unit,
     visible: Boolean = true,
+    storedMedia: List<StoredMediaItem> = emptyList(),
+    onDeleteStoredMedia: (StoredMediaItem) -> Unit = {},
+    onCleanupUnusedMedia: () -> Unit = {},
+    onRefreshStorage: () -> Unit = {},
 ) {
     var tab by rememberSaveable { mutableStateOf(0) }
     var deleting by remember { mutableStateOf<TagEntity?>(null) }
@@ -101,7 +106,10 @@ fun SettingsScreen(
     val visibility = remember { MutableTransitionState(false) }
     visibility.targetState = visible
     LaunchedEffect(visible) {
-        if (visible) tab = 0
+        if (visible) {
+            tab = 0
+            onRefreshStorage()
+        }
         else {
             creating = false
             deleting = null
@@ -162,6 +170,7 @@ fun SettingsScreen(
                                         "Appearance" to Icons.Default.Palette,
                                         "Tags" to Icons.Default.Sell,
                                         "Import / Export" to Icons.Default.Download,
+                                        "Storage" to Icons.Default.Image,
                                     )
                                 tabs.forEachIndexed { index, (title, icon) ->
                                     Column(
@@ -324,7 +333,7 @@ fun SettingsScreen(
                                             }
                                         }
                                     }
-                                    else -> {
+                                    2 -> {
                                         SettingsCard(
                                             "Export everything",
                                             "Save a JSON backup of spaces, entries, tags and settings. Local covers and wallpaper are embedded in the file.",
@@ -349,6 +358,13 @@ fun SettingsScreen(
                                             "Backups can contain personal notes and images. Store them somewhere you trust. External image links from older or web backups may need to be re-selected.",
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             fontSize = 13.sp,
+                                        )
+                                    }
+                                    else -> {
+                                        StorageSettingsPanel(
+                                            items = storedMedia,
+                                            onDeleteItem = onDeleteStoredMedia,
+                                            onCleanupUnused = onCleanupUnusedMedia,
                                         )
                                     }
                                 }

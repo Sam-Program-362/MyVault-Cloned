@@ -11,6 +11,8 @@ import com.myvault.app.data.AppSettings
 import com.myvault.app.data.EditorDraftWriter
 import com.myvault.app.data.EntryEntity
 import com.myvault.app.data.EntryTagCrossRef
+import com.myvault.app.data.MediaFiles
+import com.myvault.app.data.StoredMediaItem
 import com.myvault.app.data.SpaceEntity
 import com.myvault.app.data.TagEntity
 import java.util.UUID
@@ -61,6 +63,9 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         currentWriter
             .flatMapLatest { it?.state ?: flowOf(null) }
             .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    private val mutableStoredMedia = MutableStateFlow<List<StoredMediaItem>>(emptyList())
+    val storedMedia: StateFlow<List<StoredMediaItem>> = mutableStoredMedia.asStateFlow()
 
     private val mutableBusy = MutableStateFlow(false)
     val busy = mutableBusy.asStateFlow()
@@ -300,6 +305,71 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
     }
+
+    fun copyInlineImage(uri: Uri, onCopied: (String, String) -> Unit) =
+        action("Couldn’t insert image.") {
+            val localUri = app.media.copySelected(uri)
+            val displayName =
+                withContext(Dispatchers.IO) {
+                    val resolver = getApplication<Application>().contentResolver
+                    resolver
+                        .query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                        ?.use { cursor ->
+                            if (cursor.moveToFirst()) cursor.getString(0) else null
+                        }
+                        ?.substringBeforeLast('.')
+                        ?.trim()
+                        ?.takeIf { it.isNotEmpty() } ?: "Image"
+                }
+            onCopied(localUri, displayName)
+            refreshStoredMedia()
+        }
+
+    fun refreshStoredMedia() {
+        viewModelScope.launch {
+            runCatching {
+                val allEntries = entriesDao.getAll()
+                val currentSettings = settings.value
+                val coverAndWallpaper =
+                    buildSet {
+                        currentSettings.wallpaperUri?.takeIf { it.isNotBlank() }?.let(::add)
+                        allEntries.mapNotNull { it.coverImagePath }.forEach(::add)
+                    }
+                val markdownRefs =
+                    buildSet {
+                        allEntries.forEach { entry ->
+                            addAll(MediaFiles.extractMarkdownImageReferences(entry.content))
+                        }
+                    }
+                mutableStoredMedia.value = app.media.listStoredMedia(coverAndWallpaper, markdownRefs)
+            }
+        }
+    }
+
+    fun deleteStoredMedia(item: StoredMediaItem) =
+        action("Couldn’t delete image.") {
+            app.media.deleteStoredFile(item.fileName)
+            refreshStoredMedia()
+            message("Deleted ${item.fileName}.")
+        }
+
+    fun cleanupUnusedMedia() =
+        action("Couldn’t clean up storage.") {
+            val allEntries = entriesDao.getAll()
+            val currentSettings = settings.value
+            val referenced =
+                buildSet {
+                    currentSettings.wallpaperUri?.takeIf { it.isNotBlank() }?.let(::add)
+                    allEntries.mapNotNull { it.coverImagePath }.forEach(::add)
+                    allEntries.forEach { entry ->
+                        addAll(MediaFiles.extractMarkdownImageReferences(entry.content))
+                    }
+                }
+            val (count, freed) = app.media.deleteUnusedFiles(referenced)
+            refreshStoredMedia()
+            if (count == 0) message("No unused images found.")
+            else message("Cleaned up $count unused ${if (count == 1) "image" else "images"} (${MediaFiles.formatFileSize(freed)} freed).")
+        }
 
     fun setWallpaper(uri: Uri) =
         action("Couldn’t add wallpaper.") {
