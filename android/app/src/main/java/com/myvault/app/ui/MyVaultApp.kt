@@ -107,16 +107,8 @@ fun MyVaultApp(vault: VaultViewModel) {
                     if (current != null && current.id == importTarget) {
                         val start = selectionStart.coerceIn(0, current.content.length)
                         val end = selectionEnd.coerceIn(start, current.content.length)
-                        val prefix = if (start > 0 && current.content[start - 1] != '
-') "
-
-" else if (start > 0) "
-" else ""
-                        val suffix = if (end < current.content.length && current.content[end] != '
-') "
-
-" else "
-"
+                        val prefix = if (start > 0 && current.content[start - 1] != '\n') "\n\n" else if (start > 0) "\n" else ""
+                        val suffix = if (end < current.content.length && current.content[end] != '\n') "\n\n" else "\n"
                         val snippet = "${prefix}![${caption}](${localUri})${suffix}"
                         val next = current.content.replaceRange(start, end, snippet)
                         applyImportedText(next, null, start + snippet.length)

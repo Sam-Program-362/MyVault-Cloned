@@ -179,7 +179,7 @@ class MediaFiles(private val context: Context) {
 
     suspend fun deleteStoredFile(fileName: String): Boolean =
         withContext(Dispatchers.IO) {
-            require(!fileName.contains("/") && !fileName.contains("\") && !fileName.contains("..")) {
+            require(!fileName.contains("/") && !fileName.contains("\\") && !fileName.contains("..")) {
                 "Invalid file name."
             }
             val target = File(imageDir, fileName)
