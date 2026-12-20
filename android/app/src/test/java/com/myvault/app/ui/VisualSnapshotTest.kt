@@ -86,6 +86,35 @@ class VisualSnapshotTest {
     }
 
     @Test
+    @Config(sdk = [34], qualifiers = "w360dp-h740dp-xxhdpi")
+    fun editorWritingNarrow360Dark() {
+        composeRule.setContent {
+            EntryEditorScreen(
+                entryId = "snap-narrow",
+                title = "Development: MyVault",
+                content = sampleMarkdown,
+                coverImage = null,
+                pinned = false,
+                tags = sampleTags,
+                darkTheme = true,
+                saveState = EditorSaveState.Saved,
+                onTitleChange = {},
+                onContentChange = {},
+                onClose = {},
+                onTogglePin = {},
+                onChooseCover = {},
+                onRemoveCover = {},
+                onAddTag = {},
+                onRemoveTag = {},
+                onImport = {},
+                onDelete = {},
+                accent = Color(0xFF6366F1),
+            )
+        }
+        composeRule.onRoot().captureRoboImage("build/outputs/roborazzi/editor_writing_narrow_360_dark.png")
+    }
+
+    @Test
     fun editorPreviewDark() {
         composeRule.setContent {
             EntryEditorScreen(
