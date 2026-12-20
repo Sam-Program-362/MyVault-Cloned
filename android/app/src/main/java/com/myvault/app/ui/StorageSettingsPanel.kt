@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -37,6 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -58,6 +60,10 @@ fun StorageSettingsPanel(
     val inUseItems = remember(items) { items.filter { it.inUse } }
     val unusedItems = remember(items) { items.filterNot { it.inUse } }
     val unusedBytes = remember(unusedItems) { unusedItems.sumOf { it.sizeBytes } }
+    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val primaryBadgeFg = if (isDark) Color(0xFFA5B4FC) else Color(0xFF4338CA)
+    val unusedBadgeFg = if (isDark) Color(0xFFF59E0B) else Color(0xFF9A3412)
+    val unusedKpiColor = if (isDark) Color(0xFFF59E0B) else Color(0xFFB45309)
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -93,7 +99,7 @@ fun StorageSettingsPanel(
                             text = "On-device",
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.primary,
+                            color = primaryBadgeFg,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                         )
                     }
@@ -119,7 +125,7 @@ fun StorageSettingsPanel(
                         label = "Unused",
                         value = "${unusedItems.size}",
                         subtext = MediaFiles.formatFileSize(unusedBytes),
-                        highlight = unusedItems.isNotEmpty(),
+                        highlightColor = if (unusedItems.isNotEmpty()) unusedKpiColor else null,
                         modifier = Modifier.weight(1f),
                     )
                 }
@@ -128,11 +134,11 @@ fun StorageSettingsPanel(
                     onClick = onCleanupUnused,
                     enabled = unusedItems.isNotEmpty(),
                     shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.fillMaxWidth().height(44.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                     colors =
                         ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.primary,
-                            contentColor = MaterialTheme.colorScheme.onPrimary,
+                            containerColor = Color(0xFF4F46E5),
+                            contentColor = Color.White,
                         ),
                 ) {
                     Icon(
@@ -206,6 +212,8 @@ fun StorageSettingsPanel(
                 items.forEach { item ->
                     StoredMediaRow(
                         item = item,
+                        primaryBadgeFg = primaryBadgeFg,
+                        unusedBadgeFg = unusedBadgeFg,
                         onDeleteClick = {
                             if (item.inUse) confirmDeleteItem = item else onDeleteItem(item)
                         },
@@ -247,7 +255,7 @@ private fun StorageMetricCell(
     value: String,
     subtext: String,
     modifier: Modifier = Modifier,
-    highlight: Boolean = false,
+    highlightColor: Color? = null,
 ) {
     Surface(
         modifier = modifier,
@@ -270,7 +278,7 @@ private fun StorageMetricCell(
                 fontSize = 15.sp,
                 fontWeight = FontWeight.Bold,
                 color =
-                    if (highlight) Color(0xFFD97706) else MaterialTheme.colorScheme.onSurface,
+                    highlightColor ?: MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -288,6 +296,8 @@ private fun StorageMetricCell(
 @Composable
 private fun StoredMediaRow(
     item: StoredMediaItem,
+    primaryBadgeFg: Color,
+    unusedBadgeFg: Color,
     onDeleteClick: () -> Unit,
 ) {
     Surface(
@@ -343,7 +353,7 @@ private fun StoredMediaRow(
                         if (item.inUse) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
                         else Color(0xFFD97706).copy(alpha = 0.14f)
                     val badgeFg =
-                        if (item.inUse) MaterialTheme.colorScheme.primary else Color(0xFFD97706)
+                        if (item.inUse) primaryBadgeFg else unusedBadgeFg
                     Surface(shape = RoundedCornerShape(5.dp), color = badgeBg) {
                         Text(
                             text = item.usageLabel,
