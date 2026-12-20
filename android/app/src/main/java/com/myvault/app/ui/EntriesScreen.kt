@@ -44,6 +44,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.ExpandMore
@@ -93,6 +94,7 @@ import com.myvault.app.data.EntryTagCrossRef
 import com.myvault.app.data.MediaFiles
 import com.myvault.app.data.SpaceEntity
 import com.myvault.app.data.TagEntity
+import com.myvault.app.data.TagIdentity
 
 /** The web dashboard's compact header, horizontal spaces and cover-first entry cards. */
 @Composable
@@ -117,7 +119,25 @@ fun EntriesScreen(
     var chooseSpace by rememberSaveable { mutableStateOf(false) }
     var creatingSpace by rememberSaveable { mutableStateOf(false) }
     var lastSpaceId by rememberSaveable { mutableStateOf(selectedSpaceId) }
-    LaunchedEffect(selectedSpaceId) { if (selectedSpaceId != null) lastSpaceId = selectedSpaceId }
+    val visibleTags =
+        remember(tags, entries, tagRefs, selectedSpaceId) {
+            if (selectedSpaceId == null) {
+                tags
+            } else {
+                val spaceVisible = TagIdentity.visibleForSpace(tags, selectedSpaceId)
+                val spaceEntryIds =
+                    entries.asSequence().filter { it.spaceId == selectedSpaceId }.map { it.id }.toSet()
+                val usedInSpace =
+                    tagRefs.asSequence().filter { it.entryId in spaceEntryIds }.map { it.tagId }.toSet()
+                spaceVisible.filter { it.spaceId == selectedSpaceId || it.id in usedInSpace }
+            }
+        }
+    LaunchedEffect(selectedSpaceId, visibleTags) {
+        if (selectedSpaceId != null) lastSpaceId = selectedSpaceId
+        if (tagFilter != null && visibleTags.none { it.id == tagFilter }) {
+            tagFilter = null
+        }
+    }
     val space = spaces.find { it.id == selectedSpaceId }
     val filtered =
         remember(entries, tagRefs, selectedSpaceId, query, tagFilter) {
@@ -194,17 +214,22 @@ fun EntriesScreen(
                 }
             }
         }
-        if (tags.isNotEmpty()) {
+        if (visibleTags.isNotEmpty()) {
             Row(
                 Modifier.fillMaxWidth()
                     .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    .padding(horizontal = 16.dp, vertical = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                tags.forEach { tag ->
+                visibleTags.forEach { tag ->
                     val selected = tagFilter == tag.id
-                    val color = parseColor(tag.color)
+                    val chipColors =
+                        accessibleTagChipColors(
+                            baseColor = parseColor(tag.color),
+                            dark = dark,
+                            selected = selected,
+                        )
                     Box(
                         Modifier.heightIn(min = 48.dp)
                             .selectable(
@@ -217,15 +242,17 @@ fun EntriesScreen(
                     ) {
                         Surface(
                             shape = RoundedCornerShape(50),
-                            color = if (selected) color else color.copy(alpha = 0.14f),
+                            color = chipColors.container,
+                            border =
+                                if (chipColors.border == Color.Transparent) null
+                                else BorderStroke(1.dp, chipColors.border),
                         ) {
                             Text(
                                 tag.name,
-                                color =
-                                    if (selected) parseColor(tag.textColor, Color.White) else color,
+                                color = chipColors.content,
                                 fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                             )
                         }
                     }
@@ -280,13 +307,19 @@ fun EntriesScreen(
                         label = "Entry layout",
                     ) { showList ->
                         if (showList) {
-                            EntryListRow(entry = entry, onOpen = { onOpenEntry(entry.id) })
+                            EntryListRow(
+                                entry = entry,
+                                tags = entryTags,
+                                dark = dark,
+                                onOpen = { onOpenEntry(entry.id) },
+                            )
                         } else {
                             EntryCard(
                                 entry = entry,
                                 tags = entryTags,
                                 space = spaces.find { it.id == entry.spaceId },
                                 showSpace = selectedSpaceId == null,
+                                dark = dark,
                                 onClick = { onOpenEntry(entry.id) },
                             )
                         }
@@ -358,8 +391,11 @@ private fun EntryLayoutToggle(listLayout: Boolean, onChange: (String) -> Unit) {
                     shape = MaterialTheme.shapes.small,
                     color = background,
                     contentColor =
-                        if (active) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                        if (active) {
+                            if (MaterialTheme.colorScheme.background.luminance() < 0.5f)
+                                Color(0xFFA5B4FC)
+                            else Color(0xFF4F46E5)
+                        } else MaterialTheme.colorScheme.onSurfaceVariant,
                 ) {
                     Icon(
                         if (isList) Icons.Default.ViewList else Icons.Default.GridView,
@@ -382,8 +418,8 @@ private fun CompactNewEntryButton(onClick: () -> Unit) {
     ) {
         Surface(
             shape = MaterialTheme.shapes.medium,
-            color = MaterialTheme.colorScheme.primary,
-            contentColor = MaterialTheme.colorScheme.onPrimary,
+            color = Color(0xFF4F46E5),
+            contentColor = Color.White,
         ) {
             Row(
                 Modifier.heightIn(min = 34.dp).padding(horizontal = 10.dp),
@@ -398,11 +434,16 @@ private fun CompactNewEntryButton(onClick: () -> Unit) {
 }
 
 @Composable
-private fun EntryListRow(entry: EntryEntity, onOpen: () -> Unit) {
+private fun EntryListRow(
+    entry: EntryEntity,
+    tags: List<TagEntity>,
+    dark: Boolean,
+    onOpen: () -> Unit,
+) {
     var expanded by rememberSaveable(entry.id) { mutableStateOf(false) }
     val title = entry.title.ifBlank { "Untitled entry" }
     val preview = remember(entry.content) { listTextPreview(entry.content) }
-    val lineCount = remember(entry.content) { entryLineCount(entry.content) }
+    val pinTint = if (dark) Color(0xFFA5B4FC) else Color(0xFF4F46E5)
     val chevronRotation by
         animateFloatAsState(
             if (expanded) 180f else 0f,
@@ -412,8 +453,8 @@ private fun EntryListRow(entry: EntryEntity, onOpen: () -> Unit) {
     Surface(
         modifier = Modifier.fillMaxWidth().testTag("entry-list-${entry.id}"),
         shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.22f)),
     ) {
         Column {
             Row(
@@ -422,30 +463,83 @@ private fun EntryListRow(entry: EntryEntity, onOpen: () -> Unit) {
             ) {
                 Column(
                     Modifier.weight(1f)
-                        .padding(start = 14.dp, top = 10.dp, bottom = 10.dp, end = 6.dp)
+                        .padding(start = 14.dp, top = 12.dp, bottom = 12.dp, end = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            title,
+                            modifier = Modifier.weight(1f),
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (entry.pinned) {
+                            Spacer(Modifier.width(6.dp))
+                            Icon(
+                                Icons.Default.PushPin,
+                                contentDescription = "Pinned",
+                                tint = pinTint,
+                                modifier = Modifier.size(15.dp),
+                            )
+                        }
+                    }
                     Text(
-                        title,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        preview.replace('\n', ' ').ifBlank { "No content yet." },
+                        plainTextPreview(entry.content).ifBlank { "No content yet." },
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 13.sp,
-                        maxLines = 1,
+                        lineHeight = 18.sp,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    Row(
+                        Modifier.fillMaxWidth().padding(top = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(
+                            Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            tags.take(3).forEach { tag ->
+                                val chipColors =
+                                    accessibleTagChipColors(
+                                        baseColor = parseColor(tag.color),
+                                        dark = dark,
+                                        selected = false,
+                                    )
+                                Surface(
+                                    color = chipColors.container,
+                                    shape = RoundedCornerShape(50),
+                                    border = BorderStroke(1.dp, chipColors.border),
+                                ) {
+                                    Text(
+                                        tag.name,
+                                        color = chipColors.content,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        modifier =
+                                            Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                    )
+                                }
+                            }
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            DateUtils.getRelativeTimeSpanString(
+                                    entry.updatedAt,
+                                    System.currentTimeMillis(),
+                                    DateUtils.MINUTE_IN_MILLIS,
+                                    DateUtils.FORMAT_ABBREV_RELATIVE,
+                                )
+                                .toString(),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                        )
+                    }
                 }
-                Text(
-                    if (lineCount == 1) "1 line" else "$lineCount lines",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 12.sp,
-                    maxLines = 1,
-                )
                 IconButton(
                     onClick = { expanded = !expanded },
                     modifier =
@@ -509,10 +603,10 @@ private fun DashboardHeader(
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
                     Icon(
-                        Icons.Default.GridView,
+                        Icons.Default.ArrowBack,
                         "Back to spaces",
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(18.dp),
+                        tint = if (dark) Color(0xFFA5B4FC) else Color(0xFF4F46E5),
+                        modifier = Modifier.size(20.dp),
                     )
                 }
                 if (showAppName) {
@@ -659,11 +753,14 @@ private fun SpaceNavigationChip(
     selected: Boolean,
     onClick: () -> Unit,
 ) {
-    val color = parseColor(space.color)
-    val foreground = if (color.luminance() > 0.179f) Color(0xFF171717) else Color.White
+    val rawColor = parseColor(space.color)
+    val selectedFill =
+        if (rawColor.luminance() in 0.16f..0.35f) lerp(rawColor, Color(0xFF0F172A), 0.22f)
+        else rawColor
+    val foreground = if (selectedFill.luminance() > 0.35f) Color(0xFF171717) else Color.White
     val background by
         animateColorAsState(
-            if (selected) color else Color.Transparent,
+            if (selected) selectedFill else Color.Transparent,
             animationSpec = tween(160),
             label = "Space selection",
         )
@@ -689,7 +786,7 @@ private fun SpaceNavigationChip(
                     "$count",
                     fontSize = 11.sp,
                     color =
-                        if (selected) foreground.copy(alpha = 0.7f)
+                        if (selected) foreground.copy(alpha = 0.94f)
                         else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
@@ -728,8 +825,10 @@ private fun EntryCard(
     tags: List<TagEntity>,
     space: SpaceEntity?,
     showSpace: Boolean,
+    dark: Boolean,
     onClick: () -> Unit,
 ) {
+    val pinTint = if (dark) Color(0xFFA5B4FC) else Color(0xFF4F46E5)
     Surface(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth().testTag("entry-card-${entry.id}"),
@@ -751,14 +850,9 @@ private fun EntryCard(
             } else {
                 Box(
                     Modifier.fillMaxWidth()
-                        .height(64.dp)
-                        .background(
-                            lerp(Color(0xFF1E293B), MaterialTheme.colorScheme.primary, 0.55f)
-                        ),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(space?.icon ?: "📄", fontSize = 19.sp)
-                }
+                        .height(4.dp)
+                        .background(parseColor(space?.color ?: "#4F46E5"))
+                )
             }
             Column(
                 Modifier.fillMaxWidth().padding(14.dp),
@@ -778,7 +872,7 @@ private fun EntryCard(
                         Icon(
                             Icons.Default.PushPin,
                             "Pinned",
-                            tint = MaterialTheme.colorScheme.primary,
+                            tint = pinTint,
                             modifier = Modifier.size(16.dp),
                         )
                     }
@@ -807,15 +901,22 @@ private fun EntryCard(
                             )
                         }
                         tags.take(3).forEach { tag ->
-                            val color = parseColor(tag.color)
+                            val chipColors =
+                                accessibleTagChipColors(
+                                    baseColor = parseColor(tag.color),
+                                    dark = dark,
+                                    selected = false,
+                                )
                             Surface(
-                                color = color.copy(alpha = 0.14f),
+                                color = chipColors.container,
                                 shape = RoundedCornerShape(50),
+                                border = BorderStroke(1.dp, chipColors.border),
                             ) {
                                 Text(
                                     tag.name,
-                                    color = color,
+                                    color = chipColors.content,
                                     fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
                                     maxLines = 1,
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                                 )
@@ -841,10 +942,42 @@ private fun EntryCard(
     }
 }
 
+private data class TagChipColors(
+    val container: Color,
+    val content: Color,
+    val border: Color,
+)
+
+private fun accessibleTagChipColors(
+    baseColor: Color,
+    dark: Boolean,
+    selected: Boolean,
+): TagChipColors {
+    if (selected) {
+        val fill =
+            if (baseColor.luminance() > 0.22f) lerp(baseColor, Color(0xFF0F172A), 0.32f)
+            else baseColor
+        return TagChipColors(container = fill, content = Color.White, border = Color.Transparent)
+    }
+    return if (dark) {
+        val container = lerp(Color(0xFF1A1A1E), baseColor, 0.26f)
+        val content = lerp(baseColor, Color.White, 0.74f)
+        val border = lerp(baseColor, Color.White, 0.45f).copy(alpha = 0.28f)
+        TagChipColors(container = container, content = content, border = border)
+    } else {
+        val container = lerp(Color.White, baseColor, 0.12f)
+        val content = lerp(baseColor, Color(0xFF0F172A), 0.35f)
+        val border = baseColor.copy(alpha = 0.24f)
+        TagChipColors(container = container, content = content, border = border)
+    }
+}
+
 private fun plainTextPreview(markdown: String): String =
     markdown
-        .replace(Regex("!\\[.*?]\\(.*?\\)"), "")
-        .replace(Regex("\\[(.*?)]\\(.*?\\)"), "\$1")
-        .replace(Regex("[#>*_`~-]"), "")
-        .replace('\n', ' ')
+        .replace(Regex("!\[.*?]\(.*?\)"), "")
+        .replace(Regex("\[(.*?)]\(.*?\)"), "$1")
+        .replace(Regex("(?m)^\s{0,3}(?:#{1,6}|[-*+]|\d+\.|>)\s+"), "")
+        .replace(Regex("[*_`~]"), "")
+        .replace(Regex("\n+"), " · ")
+        .replace(Regex("\s+"), " ")
         .trim()

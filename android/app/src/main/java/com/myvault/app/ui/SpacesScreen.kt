@@ -144,11 +144,9 @@ fun SpacesScreen(
                 state = gridState,
                 modifier = Modifier.weight(1f).fillMaxWidth(),
                 contentPadding =
-                    PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 24.dp),
+                    PaddingValues(start = 16.dp, end = 16.dp, top = 28.dp, bottom = 24.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
-                // Center a short welcome + cards group together. When it grows beyond
-                // the viewport, the same lazy grid scrolls without invented heights.
-                verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 item(span = { GridItemSpan(maxLineSpan) }, key = "welcome") {
                     Column(Modifier.fillMaxWidth()) {
@@ -236,30 +234,24 @@ fun SpacesScreen(
 
 @Composable
 private fun WelcomeBadge() {
-    Surface(
-        color = Color.White.copy(alpha = 0.09f),
-        shape = CircleShape,
-        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.15f)),
+    Row(
+        Modifier.padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            Modifier.padding(horizontal = 15.dp, vertical = 7.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(
-                Icons.Default.AutoAwesome,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(14.dp),
-            )
-            Spacer(Modifier.width(8.dp))
-            Text(
-                "YOUR ORGANIZED VAULT",
-                color = Color.White.copy(alpha = 0.72f),
-                fontSize = 10.sp,
-                letterSpacing = 2.sp,
-                fontWeight = FontWeight.Medium,
-            )
-        }
+        Icon(
+            Icons.Default.AutoAwesome,
+            contentDescription = null,
+            tint = Color(0xFFA5B4FC),
+            modifier = Modifier.size(14.dp),
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            "YOUR ORGANIZED VAULT",
+            color = Color.White.copy(alpha = 0.80f),
+            fontSize = 11.sp,
+            letterSpacing = 2.sp,
+            fontWeight = FontWeight.SemiBold,
+        )
     }
 }
 
