@@ -15,9 +15,9 @@ permissions:
 
 jobs:
   web-check:
-    name: Web Typecheck, Lint & Build
+    name: Web Typecheck, Lint, Unit & Visual Screenshots
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 12
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -36,10 +36,42 @@ jobs:
       - name: Lint
         run: npm run lint
 
+      - name: Unit Tests
+        run: npm test
+
       - name: Build
         env:
           DATABASE_URL: postgresql://user:pass@localhost:5432/myvault
         run: npm run build
+
+      - name: Cache Playwright browsers
+        id: playwright-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-chromium-${{ runner.os }}-${{ hashFiles('package.json') }}
+
+      - name: Install Playwright Chromium
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
+        run: npx playwright install --with-deps chromium
+
+      - name: Install Playwright Chromium system deps (cache hit)
+        if: steps.playwright-cache.outputs.cache-hit == 'true'
+        run: npx playwright install-deps chromium
+
+      - name: Capture Web UI visual screenshots
+        env:
+          DATABASE_URL: postgresql://user:pass@localhost:5432/myvault
+        run: npm run test:visual
+
+      - name: Upload Web UI screenshots artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: myvault-web-ui-screenshots
+          path: test-results/visual-screenshots/*.png
+          retention-days: 14
+          if-no-files-found: warn
 
   android-check:
     name: Android Unit Tests & Debug APK
