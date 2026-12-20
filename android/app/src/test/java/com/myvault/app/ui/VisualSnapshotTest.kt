@@ -1,19 +1,20 @@
 package com.myvault.app.ui
 
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.test.performClick
-import com.github.takahirom.roborazzi.captureRoboImage
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
+import com.github.takahirom.roborazzi.captureRoboImage
 import com.myvault.app.data.AppSettings
+import com.myvault.app.data.SpaceEntity
 import com.myvault.app.data.StoredMediaItem
 import com.myvault.app.data.TagEntity
 import com.myvault.app.ui.editor.EditorSaveState
@@ -61,9 +62,17 @@ class VisualSnapshotTest {
         File name: `Example.js`
     """.trimIndent()
 
+    private val sampleSpaces = listOf(
+        SpaceEntity(id = "s-work", name = "Work", icon = "💼", color = "#4F46E5", sortOrder = 0, createdAt = 1L),
+        SpaceEntity(id = "s-recipes", name = "Recipes", icon = "🍳", color = "#047857", sortOrder = 1, createdAt = 2L),
+    )
+
     private val sampleTags = listOf(
-        TagEntity(id = "t1", name = "Android", color = "#312E81", textColor = "#E0E7FF", createdAt = 1L),
-        TagEntity(id = "t2", name = "UI/UX", color = "#064E3B", textColor = "#D1FAE5", createdAt = 2L),
+        TagEntity(id = "t1", name = "Android", spaceId = null, color = "#312E81", textColor = "#E0E7FF", createdAt = 1L),
+        TagEntity(id = "t2", name = "UI/UX", spaceId = null, color = "#064E3B", textColor = "#D1FAE5", createdAt = 2L),
+        TagEntity(id = "t3", name = "Sprint-Q4", spaceId = "s-work", color = "#7C2D12", textColor = "#FFEDD5", createdAt = 3L),
+        TagEntity(id = "t4", name = "Sprint-Global", spaceId = null, color = "#1E3A8A", textColor = "#DBEAFE", createdAt = 4L),
+        TagEntity(id = "t5", name = "Dinner", spaceId = "s-recipes", color = "#0F766E", textColor = "#CCFBF1", reusable = false, createdAt = 5L),
     )
 
     @Test
@@ -75,7 +84,7 @@ class VisualSnapshotTest {
                 content = sampleMarkdown,
                 coverImage = null,
                 pinned = true,
-                tags = sampleTags,
+                tags = sampleTags.take(2),
                 darkTheme = true,
                 saveState = EditorSaveState.Saved,
                 onTitleChange = {},
@@ -104,7 +113,7 @@ class VisualSnapshotTest {
                 content = sampleMarkdown,
                 coverImage = null,
                 pinned = false,
-                tags = sampleTags,
+                tags = sampleTags.take(2),
                 darkTheme = true,
                 saveState = EditorSaveState.Saved,
                 onTitleChange = {},
@@ -132,7 +141,7 @@ class VisualSnapshotTest {
                 content = sampleMarkdown,
                 coverImage = null,
                 pinned = false,
-                tags = sampleTags,
+                tags = sampleTags.take(2),
                 darkTheme = true,
                 saveState = EditorSaveState.Saved,
                 onTitleChange = {},
@@ -162,7 +171,7 @@ class VisualSnapshotTest {
                 content = sampleMarkdown,
                 coverImage = null,
                 pinned = false,
-                tags = sampleTags,
+                tags = sampleTags.take(2),
                 darkTheme = false,
                 saveState = EditorSaveState.Saved,
                 onTitleChange = {},
@@ -228,5 +237,97 @@ class VisualSnapshotTest {
             }
         }
         composeRule.onRoot().captureRoboImage("build/outputs/roborazzi/storage_panel_light.png")
+    }
+
+    @Test
+    fun tagPickerDark() {
+        composeRule.setContent {
+            VaultTheme(settings = AppSettings(mode = "dark")) {
+                Box(
+                    Modifier.fillMaxSize()
+                        .background(MaterialTheme.colorScheme.surface)
+                        .padding(16.dp)
+                ) {
+                    TagPickerContent(
+                        tags = sampleTags,
+                        selected = emptyList(),
+                        currentSpaceId = "s-work",
+                        currentSpaceName = "Work",
+                        initialQuery = "Sprint",
+                        onSelect = {},
+                        onCreate = { _, _, _, _ -> },
+                    )
+                }
+            }
+        }
+        composeRule.onRoot().captureRoboImage("build/outputs/roborazzi/tag_picker_dark.png")
+    }
+
+    @Test
+    fun tagPickerLight() {
+        composeRule.setContent {
+            VaultTheme(settings = AppSettings(mode = "light")) {
+                Box(
+                    Modifier.fillMaxSize()
+                        .background(MaterialTheme.colorScheme.surface)
+                        .padding(16.dp)
+                ) {
+                    TagPickerContent(
+                        tags = sampleTags,
+                        selected = emptyList(),
+                        currentSpaceId = "s-work",
+                        currentSpaceName = "Work",
+                        initialQuery = "Sprint",
+                        onSelect = {},
+                        onCreate = { _, _, _, _ -> },
+                    )
+                }
+            }
+        }
+        composeRule.onRoot().captureRoboImage("build/outputs/roborazzi/tag_picker_light.png")
+    }
+
+    @Test
+    fun settingsTagsDark() {
+        composeRule.setContent {
+            VaultTheme(settings = AppSettings(mode = "dark")) {
+                Box(
+                    Modifier.fillMaxSize()
+                        .background(MaterialTheme.colorScheme.surface)
+                        .padding(16.dp)
+                ) {
+                    TagsSettingsPanel(
+                        tags = sampleTags,
+                        spaces = sampleSpaces,
+                        onCreateClick = {},
+                        onSetReusable = { _, _ -> },
+                        onRequestDelete = {},
+                    )
+                }
+            }
+        }
+        composeRule.onRoot().captureRoboImage("build/outputs/roborazzi/settings_tags_dark.png")
+    }
+
+    @Test
+    fun settingsTagsLight() {
+        composeRule.setContent {
+            VaultTheme(settings = AppSettings(mode = "light")) {
+                Box(
+                    Modifier.fillMaxSize()
+                        .background(MaterialTheme.colorScheme.surface)
+                        .padding(16.dp)
+                ) {
+                    TagsSettingsPanel(
+                        tags = sampleTags,
+                        spaces = sampleSpaces,
+                        onCreateClick = {},
+                        onSetReusable = { _, _ -> },
+                        onRequestDelete = {},
+                    )
+                }
+            }
+        }
+        composeRule.onRoot().captureRoboImage("build/outputs/roborazzi/settings_tags_light.png")
     }
 }

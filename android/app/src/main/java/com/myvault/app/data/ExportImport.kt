@@ -38,6 +38,7 @@ data class SpaceDto(
 data class TagDto(
     val id: String,
     val name: String,
+    val spaceId: String? = null,
     val color: String = "#6366F1",
     val textColor: String = "#FFFFFF",
     val reusable: Boolean = true,
@@ -112,7 +113,7 @@ class ExportImportRepository(
     }
 
     /**
-     * Merge-import: existing spaces/tags are matched by name and reused,
+     * Merge-import: existing spaces/tags are matched by identity and reused,
      * entries are always added as new records. Nothing already stored is
      * ever deleted or overwritten, guaranteeing no data loss.
      */
@@ -123,31 +124,7 @@ class ExportImportRepository(
         var spacesAdded = 0
         var entriesAdded = 0
 
-        val tagIdMap = HashMap<String, String>()
-        val allImportedTags = payload.tags + payload.entries.flatMap { it.tags }
-        for (tag in allImportedTags) {
-            if (tagIdMap.containsKey(tag.id)) continue
-            val existing = tagDao.findByName(tag.name)
-            val targetId = if (existing != null) {
-                existing.id
-            } else {
-                val newId = java.util.UUID.randomUUID().toString()
-                tagDao.upsert(
-                    TagEntity(
-                        id = newId,
-                        name = tag.name,
-                        color = tag.color,
-                        textColor = tag.textColor,
-                        reusable = tag.reusable,
-                        createdAt = tag.createdAt.toEpochMillis(),
-                    ),
-                )
-                tagsAdded++
-                newId
-            }
-            tagIdMap[tag.id] = targetId
-        }
-
+        // Import spaces first so local tags can resolve their mapped spaceId.
         val spaceIdMap = HashMap<String, String>()
         val existingSpaces = spaceDao.getAll()
         val spaceByName = existingSpaces.associateBy { it.name.lowercase() }.toMutableMap()
@@ -174,6 +151,39 @@ class ExportImportRepository(
                 newId
             }
             spaceIdMap[space.id] = targetId
+        }
+
+        val tagIdMap = HashMap<String, String>()
+        val allImportedTags = payload.tags + payload.entries.flatMap { it.tags }
+        for (tag in allImportedTags) {
+            if (tagIdMap.containsKey(tag.id)) continue
+            val cleanName = TagIdentity.normalizeDisplayName(tag.name)
+            if (cleanName.isEmpty()) continue
+            val mappedSpaceId = tag.spaceId?.let { spaceIdMap[it] }
+            val scopeKey = TagIdentity.scopeKey(mappedSpaceId)
+            val normalizedKey = TagIdentity.normalizeKey(cleanName)
+            val existing = tagDao.findByScopeAndKey(scopeKey, normalizedKey)
+            val targetId = if (existing != null) {
+                existing.id
+            } else {
+                val newId = java.util.UUID.randomUUID().toString()
+                tagDao.upsert(
+                    TagEntity(
+                        id = newId,
+                        name = cleanName,
+                        normalizedKey = normalizedKey,
+                        spaceId = mappedSpaceId,
+                        scopeKey = scopeKey,
+                        color = tag.color,
+                        textColor = tag.textColor,
+                        reusable = tag.reusable,
+                        createdAt = tag.createdAt.toEpochMillis(),
+                    ),
+                )
+                tagsAdded++
+                newId
+            }
+            tagIdMap[tag.id] = targetId
         }
 
         var fallbackSpaceId: String? = null
@@ -246,6 +256,7 @@ private fun SpaceEntity.toDto() = SpaceDto(
 private fun TagEntity.toDto() = TagDto(
     id = id,
     name = name,
+    spaceId = spaceId,
     color = color,
     textColor = textColor,
     reusable = reusable,
@@ -264,4 +275,5 @@ private fun EntryEntity.toDto(tags: List<TagDto>) = EntryDto(
     tags = tags,
 )
 
-private fun String.toEpochMillis(): Long = runCatching { Instant.parse(this).toEpochMilli() }.getOrElse { System.currentTimeMillis() }
+private fun String.toEpochMillis(): Long =
+    runCatching { Instant.parse(this).toEpochMilli() }.getOrElse { System.currentTimeMillis() }

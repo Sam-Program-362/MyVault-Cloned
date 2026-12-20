@@ -1,7 +1,6 @@
 package com.myvault.app.data
 
 import androidx.room.Dao
-import androidx.room.Delete
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
@@ -39,8 +38,18 @@ interface TagDao {
     @Query("SELECT * FROM tags ORDER BY name ASC")
     suspend fun getAll(): List<TagEntity>
 
-    @Query("SELECT * FROM tags WHERE lower(name) = lower(:name) LIMIT 1")
-    suspend fun findByName(name: String): TagEntity?
+    @Query("SELECT * FROM tags WHERE scopeKey = :scopeKey AND normalizedKey = :normalizedKey LIMIT 1")
+    suspend fun findByScopeAndKey(scopeKey: String, normalizedKey: String): TagEntity?
+
+    @Query(
+        "SELECT * FROM tags WHERE normalizedKey = :normalizedKey " +
+            "AND ((:spaceId IS NOT NULL AND spaceId = :spaceId) OR spaceId IS NULL) " +
+            "ORDER BY CASE WHEN spaceId IS NOT NULL THEN 0 ELSE 1 END LIMIT 1",
+    )
+    suspend fun findBestForSpace(spaceId: String?, normalizedKey: String): TagEntity?
+
+    suspend fun findByName(name: String, spaceId: String? = null): TagEntity? =
+        findByScopeAndKey(TagIdentity.scopeKey(spaceId), TagIdentity.normalizeKey(name))
 
     @Upsert
     suspend fun upsert(tag: TagEntity)
