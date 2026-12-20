@@ -18,17 +18,40 @@ data class SpaceEntity(
     val createdAt: Long = System.currentTimeMillis(),
 )
 
-/** A reusable, color-coded tag that can be attached to any entry. */
-@Entity(tableName = "tags")
+/**
+ * A color-coded tag that can be Global (spaceId == null, available across all spaces)
+ * or Local (spaceId != null, scoped to a single space).
+ * Uniqueness is enforced at the database layer per (scopeKey, normalizedKey).
+ */
+@Entity(
+    tableName = "tags",
+    foreignKeys = [
+        ForeignKey(
+            entity = SpaceEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["spaceId"],
+            onDelete = ForeignKey.CASCADE,
+        )
+    ],
+    indices = [
+        Index(value = ["scopeKey", "normalizedKey"], unique = true),
+        Index(value = ["spaceId"]),
+    ],
+)
 data class TagEntity(
     @PrimaryKey val id: String,
     val name: String,
+    val normalizedKey: String = TagIdentity.normalizeKey(name),
+    val spaceId: String? = null,
+    val scopeKey: String = TagIdentity.scopeKey(spaceId),
     val color: String = "#6366F1",
     val textColor: String = "#FFFFFF",
     /** Whether this tag shows up as a suggestion for future entries. */
     val reusable: Boolean = true,
     val createdAt: Long = System.currentTimeMillis(),
-)
+) {
+    val isGlobal: Boolean get() = spaceId == null
+}
 
 /** A single manual/entry: a title, markdown body, and an optional cover image. */
 @Entity(

@@ -78,6 +78,7 @@ import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import com.myvault.app.data.AppSettings
 import com.myvault.app.data.MediaFiles
+import com.myvault.app.data.SpaceEntity
 import com.myvault.app.data.StoredMediaItem
 import com.myvault.app.data.TagEntity
 import kotlin.math.roundToInt
@@ -89,12 +90,13 @@ fun SettingsScreen(
     onBack: () -> Unit,
     onUpdate: ((AppSettings) -> AppSettings) -> Unit,
     onChooseWallpaper: () -> Unit,
-    onCreateTag: (String, String, Boolean) -> Unit,
+    onCreateTag: (String, String, Boolean, String?) -> Unit,
     onSetReusable: (TagEntity, Boolean) -> Unit,
     onDeleteTag: (TagEntity) -> Unit,
     onExport: () -> Unit,
     onImport: () -> Unit,
     visible: Boolean = true,
+    spaces: List<SpaceEntity> = emptyList(),
     storedMedia: List<StoredMediaItem> = emptyList(),
     onDeleteStoredMedia: (StoredMediaItem) -> Unit = {},
     onCleanupUnusedMedia: () -> Unit = {},
@@ -109,8 +111,7 @@ fun SettingsScreen(
         if (visible) {
             tab = 0
             onRefreshStorage()
-        }
-        else {
+        } else {
             creating = false
             deleting = null
         }
@@ -231,108 +232,14 @@ fun SettingsScreen(
                             ) {
                                 when (tab) {
                                     0 -> AppearanceSettings(settings, onUpdate, onChooseWallpaper)
-                                    1 -> {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Column(Modifier.weight(1f)) {
-                                                Text(
-                                                    "Your tags",
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    fontSize = 18.sp,
-                                                )
-                                                Text(
-                                                    "Reusable tags appear as suggestions in the editor.",
-                                                    color =
-                                                        MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    fontSize = 13.sp,
-                                                )
-                                            }
-                                            IconButton(
-                                                onClick = { creating = true },
-                                                modifier = Modifier.size(48.dp),
-                                            ) {
-                                                Icon(
-                                                    Icons.Default.Add,
-                                                    "Create tag",
-                                                    modifier = Modifier.size(18.dp),
-                                                )
-                                            }
-                                        }
-                                        if (tags.isEmpty())
-                                            Text(
-                                                "No tags yet.",
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            )
-                                        tags.forEach { tag ->
-                                            Surface(
-                                                shape = MaterialTheme.shapes.medium,
-                                                color = MaterialTheme.colorScheme.surface,
-                                                border =
-                                                    BorderStroke(
-                                                        1.dp,
-                                                        MaterialTheme.colorScheme.outline.copy(
-                                                            alpha = 0.2f
-                                                        ),
-                                                    ),
-                                            ) {
-                                                Row(
-                                                    Modifier.fillMaxWidth()
-                                                        .padding(
-                                                            start = 12.dp,
-                                                            top = 4.dp,
-                                                            bottom = 4.dp,
-                                                            end = 4.dp,
-                                                        ),
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                ) {
-                                                    Surface(
-                                                        color = parseColor(tag.color),
-                                                        shape = MaterialTheme.shapes.small,
-                                                    ) {
-                                                        Text(
-                                                            tag.name,
-                                                            color =
-                                                                parseColor(
-                                                                    tag.textColor,
-                                                                    Color.White,
-                                                                ),
-                                                            fontSize = 13.sp,
-                                                            maxLines = 1,
-                                                            overflow = TextOverflow.Ellipsis,
-                                                            modifier =
-                                                                Modifier.padding(
-                                                                    horizontal = 10.dp,
-                                                                    vertical = 6.dp,
-                                                                ),
-                                                        )
-                                                    }
-                                                    Spacer(Modifier.width(8.dp))
-                                                    Text(
-                                                        if (tag.reusable) "Reusable" else "One-off",
-                                                        modifier = Modifier.weight(1f),
-                                                        color =
-                                                            MaterialTheme.colorScheme
-                                                                .onSurfaceVariant,
-                                                        fontSize = 12.sp,
-                                                    )
-                                                    if (!tag.reusable)
-                                                        TextButton(
-                                                            onClick = { onSetReusable(tag, true) }
-                                                        ) {
-                                                            Text("Save")
-                                                        }
-                                                    IconButton(
-                                                        onClick = { deleting = tag },
-                                                        modifier = Modifier.size(48.dp),
-                                                    ) {
-                                                        Icon(
-                                                            Icons.Default.DeleteOutline,
-                                                            "Delete ${tag.name} tag",
-                                                        )
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
+                                    1 ->
+                                        TagsSettingsPanel(
+                                            tags = tags,
+                                            spaces = spaces,
+                                            onCreateClick = { creating = true },
+                                            onSetReusable = onSetReusable,
+                                            onRequestDelete = { deleting = it },
+                                        )
                                     2 -> {
                                         SettingsCard(
                                             "Export everything",
@@ -377,9 +284,12 @@ fun SettingsScreen(
         }
     }
     if (creating && visible) {
-        TagCreateDialog(onDismiss = { creating = false }) { name, color, reusable ->
+        TagCreateDialog(
+            spaces = spaces,
+            onDismiss = { creating = false },
+        ) { name, color, reusable, spaceId ->
             creating = false
-            onCreateTag(name, color, reusable)
+            onCreateTag(name, color, reusable, spaceId)
         }
     }
     deleting?.let { tag ->
@@ -401,6 +311,156 @@ fun SettingsScreen(
             },
             dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } },
         )
+    }
+}
+
+@Composable
+fun TagsSettingsPanel(
+    tags: List<TagEntity>,
+    spaces: List<SpaceEntity>,
+    onCreateClick: () -> Unit,
+    onSetReusable: (TagEntity, Boolean) -> Unit,
+    onRequestDelete: (TagEntity) -> Unit,
+) {
+    var filter by rememberSaveable { mutableStateOf("all") }
+    val spaceNames = remember(spaces) { spaces.associate { it.id to it.name } }
+    val globalCount = tags.count { it.isGlobal }
+    val localCount = tags.size - globalCount
+    val filteredTags =
+        when (filter) {
+            "global" -> tags.filter { it.isGlobal }
+            "local" -> tags.filter { !it.isGlobal }
+            else -> tags
+        }
+
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    "Your tags",
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 18.sp,
+                )
+                Text(
+                    "Global tags work across all spaces; local tags stay in one space.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 13.sp,
+                )
+            }
+            IconButton(
+                onClick = onCreateClick,
+                modifier = Modifier.size(48.dp),
+            ) {
+                Icon(
+                    Icons.Default.Add,
+                    "Create tag",
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        }
+
+        Row(
+            Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            val filters =
+                listOf(
+                    "all" to "All (${tags.size})",
+                    "global" to "Global ($globalCount)",
+                    "local" to "Local ($localCount)",
+                )
+            filters.forEach { (key, label) ->
+                FilterChip(
+                    selected = filter == key,
+                    onClick = { filter = key },
+                    label = { Text(label) },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                    shape = MaterialTheme.shapes.medium,
+                    colors =
+                        FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = Color(0xFF4F46E5),
+                            selectedLabelColor = Color.White,
+                        ),
+                )
+            }
+        }
+
+        if (filteredTags.isEmpty()) {
+            Text(
+                if (tags.isEmpty()) "No tags yet." else "No tags match this filter.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 13.sp,
+            )
+        }
+
+        filteredTags.forEach { tag ->
+            Surface(
+                shape = MaterialTheme.shapes.medium,
+                color = MaterialTheme.colorScheme.surface,
+                border =
+                    BorderStroke(
+                        1.dp,
+                        MaterialTheme.colorScheme.outline.copy(alpha = 0.2f),
+                    ),
+            ) {
+                Row(
+                    Modifier.fillMaxWidth()
+                        .padding(start = 12.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(
+                        Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Surface(
+                                color = parseColor(tag.color),
+                                shape = MaterialTheme.shapes.small,
+                            ) {
+                                Text(
+                                    tag.name,
+                                    color = parseColor(tag.textColor, Color.White),
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                )
+                            }
+                            TagScopeBadge(
+                                isGlobal = tag.isGlobal,
+                                spaceName = tag.spaceId?.let { spaceNames[it] },
+                            )
+                        }
+                        Text(
+                            if (tag.reusable) "Reusable suggestion" else "One-off tag",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 12.sp,
+                        )
+                    }
+                    if (!tag.reusable) {
+                        TextButton(
+                            onClick = { onSetReusable(tag, true) },
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        ) {
+                            Text("Save")
+                        }
+                    }
+                    IconButton(
+                        onClick = { onRequestDelete(tag) },
+                        modifier = Modifier.size(48.dp),
+                    ) {
+                        Icon(
+                            Icons.Default.DeleteOutline,
+                            "Delete ${tag.name} tag",
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -617,24 +677,70 @@ private fun SettingsCard(title: String, description: String, content: @Composabl
 }
 
 @Composable
-fun TagCreateDialog(onDismiss: () -> Unit, onCreate: (String, String, Boolean) -> Unit) {
+fun TagCreateDialog(
+    spaces: List<SpaceEntity> = emptyList(),
+    onDismiss: () -> Unit,
+    onCreate: (String, String, Boolean, String?) -> Unit,
+) {
     var name by rememberSaveable { mutableStateOf("") }
     var color by rememberSaveable { mutableStateOf(paletteColors.first()) }
     var reusable by rememberSaveable { mutableStateOf(true) }
+    var selectedSpaceId by rememberSaveable { mutableStateOf<String?>(null) }
+
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("New tag") },
         text = {
-            Column {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
                     label = { Text("Tag name") },
                     singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
                 )
-                Spacer(Modifier.height(8.dp))
                 ColorChoices(color) { color = it }
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                if (spaces.isNotEmpty()) {
+                    Text(
+                        "Scope",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Row(
+                        Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        FilterChip(
+                            selected = selectedSpaceId == null,
+                            onClick = { selectedSpaceId = null },
+                            label = { Text("Global") },
+                            modifier = Modifier.heightIn(min = 48.dp),
+                            colors =
+                                FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = Color(0xFF4F46E5),
+                                    selectedLabelColor = Color.White,
+                                ),
+                        )
+                        spaces.forEach { space ->
+                            FilterChip(
+                                selected = selectedSpaceId == space.id,
+                                onClick = { selectedSpaceId = space.id },
+                                label = { Text("Local · ${space.name}") },
+                                modifier = Modifier.heightIn(min = 48.dp),
+                                colors =
+                                    FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = Color(0xFF047857),
+                                        selectedLabelColor = Color.White,
+                                    ),
+                            )
+                        }
+                    }
+                }
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     Checkbox(
                         checked = reusable,
                         onCheckedChange = { reusable = it },
@@ -648,10 +754,18 @@ fun TagCreateDialog(onDismiss: () -> Unit, onCreate: (String, String, Boolean) -
             }
         },
         confirmButton = {
-            TextButton(onClick = { onCreate(name, color, reusable) }, enabled = name.isNotBlank()) {
+            TextButton(
+                onClick = { onCreate(name, color, reusable, selectedSpaceId) },
+                enabled = name.isNotBlank(),
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) {
                 Text("Create")
             }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = {
+            TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text("Cancel")
+            }
+        },
     )
 }

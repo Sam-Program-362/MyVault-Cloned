@@ -163,10 +163,6 @@ fun MyVaultApp(vault: VaultViewModel) {
         Box(Modifier.fillMaxSize().background(rootColor)) {
             if (editor == null)
                 VaultBackdrop(settings, dark = dark, splash = contentScreen == "spaces")
-            // Let the chrome and content span the drawable window. safeContent also
-            // adds horizontal system-gesture insets, shrinking the *entire* layout on
-            // gesture-navigation phones. safeDrawing protects bars, cutouts and IME;
-            // individual controls keep their own touch padding from the screen edges.
             Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
                 val draftState = editor
                 if (draftState != null) {
@@ -174,6 +170,7 @@ fun MyVaultApp(vault: VaultViewModel) {
                     val selectedTags = tags.filter { tag ->
                         refs.any { it.entryId == entry.id && it.tagId == tag.id }
                     }
+                    val entrySpaceName = spaces.firstOrNull { it.id == entry.spaceId }?.name
                     BackHandler(enabled = !busy) { closeEditor() }
                     val editorVisibility =
                         remember(entry.id) {
@@ -225,16 +222,18 @@ fun MyVaultApp(vault: VaultViewModel) {
                     }
                     if (showTags)
                         TagPickerDialog(
-                            tags,
-                            selectedTags,
+                            tags = tags,
+                            selected = selectedTags,
+                            currentSpaceId = entry.spaceId,
+                            currentSpaceName = entrySpaceName,
                             onDismiss = { showTags = false },
                             onSelect = { tag ->
                                 showTags = false
                                 vault.addTag(tag)
                             },
-                            onCreate = { name, color, reusable ->
+                            onCreate = { name, color, reusable, spaceId ->
                                 showTags = false
-                                vault.createTag(name, color, reusable, true)
+                                vault.createTag(name, color, reusable, true, spaceId)
                             },
                         )
                     if (confirmDelete)
@@ -400,13 +399,13 @@ fun MyVaultApp(vault: VaultViewModel) {
                         BackHandler(enabled = !busy) { screen = settingsReturn }
                     }
                     SettingsScreen(
-                        settings,
-                        tags,
+                        settings = settings,
+                        tags = tags,
                         onBack = { screen = settingsReturn },
                         onUpdate = vault::updateSettings,
                         onChooseWallpaper = { wallpaperPicker.launch(arrayOf("image/*")) },
-                        onCreateTag = { name, color, reusable ->
-                            vault.createTag(name, color, reusable, false)
+                        onCreateTag = { name, color, reusable, spaceId ->
+                            vault.createTag(name, color, reusable, false, spaceId)
                         },
                         onSetReusable = vault::setTagReusable,
                         onDeleteTag = vault::deleteTag,
@@ -430,6 +429,7 @@ fun MyVaultApp(vault: VaultViewModel) {
                             )
                         },
                         visible = screen == "settings",
+                        spaces = spaces,
                         storedMedia = storedMedia,
                         onDeleteStoredMedia = vault::deleteStoredMedia,
                         onCleanupUnusedMedia = vault::cleanupUnusedMedia,
@@ -438,8 +438,6 @@ fun MyVaultApp(vault: VaultViewModel) {
                 }
                 SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(16.dp))
                 if (busy) {
-                    // Don't let system Back finish the activity while a save or import is in
-                    // progress.
                     BackHandler {}
                     Box(
                         Modifier.fillMaxSize()

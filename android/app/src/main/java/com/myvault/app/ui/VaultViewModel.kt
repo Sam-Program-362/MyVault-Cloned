@@ -12,9 +12,10 @@ import com.myvault.app.data.EditorDraftWriter
 import com.myvault.app.data.EntryEntity
 import com.myvault.app.data.EntryTagCrossRef
 import com.myvault.app.data.MediaFiles
-import com.myvault.app.data.StoredMediaItem
 import com.myvault.app.data.SpaceEntity
+import com.myvault.app.data.StoredMediaItem
 import com.myvault.app.data.TagEntity
+import com.myvault.app.data.TagIdentity
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -238,19 +239,31 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             entriesDao.addTagRef(EntryTagCrossRef(entryId, tag.id))
         }
 
-    fun createTag(name: String, color: String, reusable: Boolean, attachToEditor: Boolean) {
-        val cleanName = name.trim()
+    fun createTag(
+        name: String,
+        color: String,
+        reusable: Boolean,
+        attachToEditor: Boolean,
+        spaceId: String? = null,
+    ) {
+        val cleanName = TagIdentity.normalizeDisplayName(name)
         if (cleanName.isEmpty()) {
             message("Enter a tag name.")
             return
         }
+        val normalizedKey = TagIdentity.normalizeKey(cleanName)
+        val cleanSpaceId = spaceId?.trim()?.takeIf { it.isNotEmpty() }
+        val scopeKey = TagIdentity.scopeKey(cleanSpaceId)
         action("Couldn’t create tag.") {
             db.withTransaction {
                 val tag =
-                    tagsDao.findByName(cleanName)
+                    tagsDao.findByScopeAndKey(scopeKey, normalizedKey)
                         ?: TagEntity(
                                 id = UUID.randomUUID().toString(),
                                 name = cleanName,
+                                normalizedKey = normalizedKey,
+                                spaceId = cleanSpaceId,
+                                scopeKey = scopeKey,
                                 color = color,
                                 textColor = "#FFFFFF",
                                 reusable = reusable,
