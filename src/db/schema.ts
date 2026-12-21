@@ -5,6 +5,7 @@ import {
   primaryKey,
   text,
   timestamp,
+  uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
 
@@ -34,17 +35,24 @@ export const spaces = pgTable("spaces", {
   createdAt: timestamp("created_at").notNull().defaultNow(),
 });
 
-// Reusable tags, each with its own saved color/style.
-export const tags = pgTable("tags", {
-  id: uuid("id").primaryKey(),
-  name: text("name").notNull().unique(),
-  color: text("color").notNull().default("#6366f1"),
-  textColor: text("text_color").notNull().default("#ffffff"),
-  // Whether this tag should show up as a reusable suggestion for future
-  // entries, or was only meant for this one-off use.
-  reusable: boolean("reusable").notNull().default(true),
-  createdAt: timestamp("created_at").notNull().defaultNow(),
-});
+// Reusable and space-scoped tags with ASCII-only normalized identity keys.
+export const tags = pgTable(
+  "tags",
+  {
+    id: uuid("id").primaryKey(),
+    name: text("name").notNull(),
+    color: text("color").notNull().default("#6366f1"),
+    textColor: text("text_color").notNull().default("#ffffff"),
+    // Whether this tag should show up as a reusable suggestion for future
+    // entries, or was only meant for this one-off use.
+    reusable: boolean("reusable").notNull().default(true),
+    spaceId: uuid("space_id").references(() => spaces.id, { onDelete: "cascade" }),
+    normalizedKey: text("normalized_key").notNull(),
+    scopeKey: text("scope_key").notNull().default(""),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (table) => [uniqueIndex("tags_scope_normalized_key_idx").on(table.scopeKey, table.normalizedKey)],
+);
 
 // Entries hold the actual title/manual-style name, markdown content and an
 // optional cover image.
