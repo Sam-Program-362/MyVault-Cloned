@@ -379,7 +379,7 @@ export default function EntryEditor({ entryId, onClose, onSaved, onDeleted }: Pr
   const displayedSaveState = processing && saveState !== "error" ? "saving" : saveState;
 
   return (
-    <div className="entry-editor" aria-label="Entry editor">
+    <div className={`entry-editor ${previewOpen ? "is-preview-open" : ""}`} aria-label="Entry editor">
       <header className="editor-toolbar">
         <div className="editor-toolbar-start">
           <button type="button" onClick={handleClose} disabled={closing || processing} className="editor-icon-button" aria-label="Close editor" title="Close editor">
@@ -431,6 +431,7 @@ export default function EntryEditor({ entryId, onClose, onSaved, onDeleted }: Pr
         </div>
       )}
 
+      <div className="editor-workspace">
       <div className="editor-document" inert={closing}>
         {coverImage ? (
           <div className="editor-cover-image">
@@ -494,6 +495,7 @@ export default function EntryEditor({ entryId, onClose, onSaved, onDeleted }: Pr
           <Markdown content={content} />
         </div>
       </aside>
+      </div>
 
       {pendingImport !== null && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" role="dialog" aria-modal="true" aria-labelledby="import-title">

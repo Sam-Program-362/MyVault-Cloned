@@ -1,5 +1,10 @@
 import AppShell from "@/components/AppShell";
+import VaultLockGate from "@/components/VaultLockGate";
 
 export default function HomePage() {
-  return <AppShell />;
+  return (
+    <VaultLockGate>
+      <AppShell />
+    </VaultLockGate>
+  );
 }

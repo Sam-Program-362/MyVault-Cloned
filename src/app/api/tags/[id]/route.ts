@@ -2,12 +2,15 @@ import { NextResponse } from "next/server";
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { tags } from "@/db/schema";
+import { guardApiRequest } from "@/lib/auth";
 
 interface Params {
   params: Promise<{ id: string }>;
 }
 
 export async function PATCH(request: Request, { params }: Params) {
+  const authError = guardApiRequest(request);
+  if (authError) return authError;
   const { id } = await params;
   const body = await request.json();
 
@@ -30,6 +33,8 @@ export async function PATCH(request: Request, { params }: Params) {
 }
 
 export async function DELETE(_request: Request, { params }: Params) {
+  const authError = guardApiRequest(_request);
+  if (authError) return authError;
   const { id } = await params;
   await db.delete(tags).where(eq(tags.id, id));
   return NextResponse.json({ ok: true });

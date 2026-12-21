@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { entries, entryTags, settings, spaces, tags } from "@/db/schema";
+import { guardApiRequest } from "@/lib/auth";
 
 const SINGLETON_ID = "singleton";
 
@@ -40,6 +41,8 @@ interface ImportPayload {
 }
 
 export async function POST(request: Request) {
+  const authError = guardApiRequest(request);
+  if (authError) return authError;
   let body: ImportPayload;
   try {
     body = await request.json();

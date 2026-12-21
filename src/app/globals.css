@@ -788,3 +788,196 @@ mark {
     transition: none;
   }
 }
+
+/* --- GitHub-grade Markdown renderer & syntax highlighting --- */
+.md-body .md-code-card {
+  margin: 0.9rem 0;
+  overflow: hidden;
+  border: 1px solid #e2e0da;
+  border-radius: 0.65rem;
+  background: #f4f3ef;
+}
+.dark .md-body .md-code-card {
+  border-color: #2f2f2c;
+  background: #141413;
+}
+.md-body .md-code-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.4rem 0.75rem;
+  border-bottom: 1px solid #e2e0da;
+  background: #eae8e2;
+}
+.dark .md-body .md-code-header {
+  border-bottom-color: #2f2f2c;
+  background: #232321;
+}
+.md-body .md-code-lang {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #57564f;
+}
+.dark .md-body .md-code-lang {
+  color: #b4b3ab;
+}
+.md-body .md-code-copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.2rem 0.5rem;
+  border: 1px solid #d5d2ca;
+  border-radius: 0.375rem;
+  background: #ffffff;
+  color: #292825;
+  font-size: 0.72rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+.md-body .md-code-copy:hover {
+  background: #f0eee8;
+}
+.dark .md-body .md-code-copy {
+  border-color: #3c3c38;
+  background: #1a1a19;
+  color: #eae9e4;
+}
+.dark .md-body .md-code-copy:hover {
+  background: #2a2a27;
+}
+.md-body pre.md-code-pre {
+  margin: 0;
+  padding: 0.85rem 1rem;
+  border-radius: 0;
+  background: transparent;
+  color: #24292f;
+  font-size: 0.85rem;
+  line-height: 1.55;
+  overflow-x: auto;
+}
+.dark .md-body pre.md-code-pre {
+  color: #e6edf3;
+}
+.md-body .md-table-wrap {
+  margin: 0.85rem 0;
+  overflow-x: auto;
+  border: 1px solid #e2e0da;
+  border-radius: 0.5rem;
+}
+.dark .md-body .md-table-wrap {
+  border-color: #343430;
+}
+.md-body .md-table-wrap table {
+  margin: 0;
+  border-collapse: collapse;
+}
+.md-body .md-table-wrap th {
+  background: #f2f1ed;
+  font-weight: 650;
+  text-align: left;
+}
+.dark .md-body .md-table-wrap th {
+  background: #232321;
+}
+.md-body .md-table-wrap th,
+.md-body .md-table-wrap td {
+  border-color: #e2e0da;
+  padding: 0.5rem 0.75rem;
+}
+.dark .md-body .md-table-wrap th,
+.dark .md-body .md-table-wrap td {
+  border-color: #343430;
+}
+.md-body .md-image-frame {
+  display: block;
+  margin: 0.85rem 0;
+  overflow: hidden;
+  border: 1px solid #e2e0da;
+  border-radius: 0.65rem;
+}
+.dark .md-body .md-image-frame {
+  border-color: #343430;
+}
+.md-body .md-image-frame img {
+  display: block;
+  width: 100%;
+  height: auto;
+  object-fit: contain;
+}
+.md-body input[type="checkbox"] {
+  margin-right: 0.45rem;
+  accent-color: #4f46e5;
+}
+.md-body ul.contains-task-list {
+  list-style: none;
+  margin-left: 0.25rem;
+}
+
+/* highlight.js theme tokens (Light / Dark) */
+.md-body .hljs-comment,
+.md-body .hljs-quote { color: #6e7781; font-style: italic; }
+.md-body .hljs-keyword,
+.md-body .hljs-selector-tag,
+.md-body .hljs-subst { color: #cf222e; font-weight: 600; }
+.md-body .hljs-string,
+.md-body .hljs-doctag { color: #0a3069; }
+.md-body .hljs-number,
+.md-body .hljs-literal,
+.md-body .hljs-variable,
+.md-body .hljs-attr { color: #0550ae; }
+.md-body .hljs-title,
+.md-body .hljs-function,
+.md-body .hljs-section { color: #6639ba; }
+.md-body .hljs-type,
+.md-body .hljs-built_in { color: #953800; }
+
+.dark .md-body .hljs-comment,
+.dark .md-body .hljs-quote { color: #8b949e; font-style: italic; }
+.dark .md-body .hljs-keyword,
+.dark .md-body .hljs-selector-tag,
+.dark .md-body .hljs-subst { color: #ff7b72; font-weight: 600; }
+.dark .md-body .hljs-string,
+.dark .md-body .hljs-doctag { color: #a5d6ff; }
+.dark .md-body .hljs-number,
+.dark .md-body .hljs-literal,
+.dark .md-body .hljs-variable,
+.dark .md-body .hljs-attr { color: #79c0ff; }
+.dark .md-body .hljs-title,
+.dark .md-body .hljs-function,
+.dark .md-body .hljs-section { color: #d2a8ff; }
+.dark .md-body .hljs-type,
+.dark .md-body .hljs-built_in { color: #ffa657; }
+
+/* --- Editor workspace & >=768px split-pane preview --- */
+.editor-workspace {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+}
+
+@media (min-width: 768px) {
+  .entry-editor.is-preview-open .editor-document {
+    flex: 1 1 50%;
+    min-width: 0;
+  }
+  .entry-editor.is-preview-open .editor-preview {
+    position: relative;
+    top: auto;
+    right: auto;
+    bottom: auto;
+    flex: 1 1 50%;
+    width: auto;
+    min-width: 0;
+    transform: none;
+    visibility: visible;
+    box-shadow: none;
+  }
+  .entry-editor.is-preview-open .editor-preview-backdrop {
+    display: none;
+  }
+}

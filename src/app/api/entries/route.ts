@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { and, desc, eq, inArray, or, ilike } from "drizzle-orm";
 import { db } from "@/db";
 import { entries, entryTags, tags } from "@/db/schema";
+import { guardApiRequest } from "@/lib/auth";
 
 type TagRow = typeof tags.$inferSelect;
 
@@ -29,6 +30,8 @@ async function attachTags<T extends { id: string }>(rows: T[]) {
 }
 
 export async function GET(request: Request) {
+  const authError = guardApiRequest(request);
+  if (authError) return authError;
   const { searchParams } = new URL(request.url);
   const spaceId = searchParams.get("spaceId");
   const search = searchParams.get("q")?.trim();
@@ -64,6 +67,8 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
+  const authError = guardApiRequest(request);
+  if (authError) return authError;
   const body = await request.json();
 
   if (!body.spaceId) {

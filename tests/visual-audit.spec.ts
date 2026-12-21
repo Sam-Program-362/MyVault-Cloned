@@ -22,7 +22,8 @@ const SAMPLE_ENTRIES = [
     id: "e-1",
     spaceId: "s-work",
     title: "Release Checklist v1.1",
-    content: "## Ship Criteria\nVerify Room v2 migration, tag scopes, and offline media cleanup before tagging.\n\n```ts\nexport const version = '1.1.0';\n```",
+    content:
+      "## Ship Criteria\nVerify migration, tag scopes, and offline media cleanup before tagging.\n\n- [x] Syntax-highlighted code cards\n- [x] Sanitized Markdown links\n- [ ] Cloud storage tab\n\n```ts\nexport const version = \"1.1.0\";\nexport function greet(name: string) {\n  return `Hello, ${name}`;\n}\n```\n\n| Check | Status |\n| --- | --- |\n| Unit tests | Passing |\n| Visual audit | Active |\n\n> Keep schemas idempotent and lossless across upgrades.",
     coverImage: null,
     pinned: true,
     createdAt: NOW,
@@ -33,7 +34,7 @@ const SAMPLE_ENTRIES = [
     id: "e-2",
     spaceId: "s-work",
     title: "Markdown Renderer Notes",
-    content: "Native Compose blocks for headings, syntax-highlighted code cards, and framed image previews.\n\n- [x] Code copy button\n- [ ] Table scroll",
+    content: "Rendered blocks for headings, syntax-highlighted code cards, and framed image previews.\n\n- [x] Code copy button\n- [x] Table scroll",
     coverImage: null,
     pinned: false,
     createdAt: NOW,
@@ -61,6 +62,7 @@ async function setupMockApi(page: Page, mode: "dark" | "light") {
     const req = route.request();
     const { pathname } = new URL(req.url());
     const ok = (body: unknown, status = 200) => route.fulfill({ status, json: body });
+    if (pathname === "/api/auth/status") return ok({ lockEnabled: false, authenticated: true });
     if (pathname === "/api/settings") return ok(settings);
     if (pathname === "/api/spaces") return ok(SAMPLE_SPACES);
     if (pathname === "/api/tags") return ok(SAMPLE_TAGS);
@@ -85,7 +87,7 @@ for (const vp of [
   test(`visual baseline: ${vp.name} dark & light`, async ({ page }) => {
     await page.setViewportSize({ width: vp.width, height: vp.height });
 
-    // 1. Dark mode: Spaces Home -> Entries -> Editor Preview
+    // 1. Dark mode: Spaces Home -> Entries -> Editor + Markdown Preview
     await setupMockApi(page, "dark");
     await page.goto("/");
     await expect(page.getByText("MyVault").first()).toBeVisible();
@@ -109,7 +111,14 @@ for (const vp of [
       animations: "disabled",
     });
 
-    // 2. Light mode: Entries Cards
+    await page.getByRole("button", { name: "Preview" }).click();
+    await expect(page.locator("#entry-preview .md-code-card")).toBeVisible();
+    await page.screenshot({
+      path: path.join(OUT_DIR, `web_${vp.name}_editor_markdown_dark.png`),
+      animations: "disabled",
+    });
+
+    // 2. Light mode: Entries Cards -> Editor Markdown Preview
     await page.unroute("**/api/**");
     await setupMockApi(page, "light");
     await page.goto("/");
@@ -118,6 +127,14 @@ for (const vp of [
     await page.evaluate(() => document.fonts.ready);
     await page.screenshot({
       path: path.join(OUT_DIR, `web_${vp.name}_entries_cards_light.png`),
+      animations: "disabled",
+    });
+
+    await page.getByText("Release Checklist v1.1").click();
+    await page.getByRole("button", { name: "Preview" }).click();
+    await expect(page.locator("#entry-preview .md-code-card")).toBeVisible();
+    await page.screenshot({
+      path: path.join(OUT_DIR, `web_${vp.name}_editor_markdown_light.png`),
       animations: "disabled",
     });
   });
