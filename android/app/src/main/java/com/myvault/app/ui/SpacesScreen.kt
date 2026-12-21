@@ -1,12 +1,9 @@
 package com.myvault.app.ui
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateContentSize
+import android.provider.Settings
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -27,7 +24,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -65,6 +62,8 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -166,6 +165,20 @@ fun isSingleGraphemeEmoji(text: String): Boolean {
         cps.all { it == 0x200D || isEmojiCodePoint(it) || isGraphemeContinuation(it) }
 }
 
+internal const val HOME_INTRO_STAGGER_LIMIT = 6
+
+/**
+ * Computes the 0f..1f entrance progress for the card at [index] during the
+ * one-shot home intro. Cards past [HOME_INTRO_STAGGER_LIMIT] render at 1f
+ * immediately so scrolling never replays entrance animations on recycled items.
+ */
+internal fun computeIntroCardProgress(introProgress: Float, index: Int): Float {
+    if (index >= HOME_INTRO_STAGGER_LIMIT || introProgress >= 1f) return 1f
+    val delay = index * 0.07f
+    val span = (1f - (HOME_INTRO_STAGGER_LIMIT - 1) * 0.07f).coerceAtLeast(0.25f)
+    return ((introProgress - delay) / span).coerceIn(0f, 1f)
+}
+
 /** A native equivalent of the web's always-dark, branded space selector. */
 @Composable
 fun SpacesScreen(
@@ -177,13 +190,36 @@ fun SpacesScreen(
     onCreate: (String, String, String, String) -> Unit,
     onUpdate: (SpaceEntity, String, String, String, String) -> Unit,
     onDelete: (SpaceEntity) -> Unit,
+    hasPlayedIntro: Boolean = true,
+    onIntroPlayed: () -> Unit = {},
 ) {
     var creating by rememberSaveable { mutableStateOf(false) }
     var editing by remember { mutableStateOf<SpaceEntity?>(null) }
     var deleting by remember { mutableStateOf<SpaceEntity?>(null) }
-    var introVisible by remember { mutableStateOf(false) }
+    val countsBySpace = remember(entries) { entries.groupingBy { it.spaceId }.eachCount() }
+    val context = LocalContext.current
+    val reduceMotion =
+        remember(context) {
+            runCatching {
+                Settings.Global.getFloat(
+                    context.contentResolver,
+                    Settings.Global.ANIMATOR_DURATION_SCALE,
+                    1f,
+                ) == 0f
+            }.getOrDefault(false)
+        }
+    val introProgress =
+        remember { Animatable(if (hasPlayedIntro || reduceMotion) 1f else 0f) }
     val gridState = rememberLazyGridState()
-    LaunchedEffect(Unit) { introVisible = true }
+    LaunchedEffect(hasPlayedIntro, reduceMotion) {
+        if (!hasPlayedIntro && !reduceMotion) {
+            introProgress.animateTo(1f, tween(durationMillis = 360))
+            onIntroPlayed()
+        } else {
+            introProgress.snapTo(1f)
+            if (!hasPlayedIntro) onIntroPlayed()
+        }
+    }
     LaunchedEffect(creating, spaces.size) {
         if (creating) gridState.animateScrollToItem(spaces.size + 1)
     }
@@ -229,37 +265,46 @@ fun SpacesScreen(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                item(span = { GridItemSpan(maxLineSpan) }, key = "welcome") {
-                    Column(Modifier.fillMaxWidth()) {
-                        AnimatedVisibility(
-                            visible = introVisible,
-                            enter =
-                                fadeIn(tween(320)) +
-                                    scaleIn(tween(320), initialScale = 0.97f) +
-                                    slideInVertically(tween(320)) { it / 12 },
-                        ) {
-                            WelcomeHeading(appName, compact = compactHeading)
+                item(span = { GridItemSpan(maxLineSpan) }, key = "welcome", contentType = "welcome") {
+                    Column(
+                        Modifier.fillMaxWidth().graphicsLayer {
+                            val p = introProgress.value
+                            alpha = p
+                            val s = 0.97f + 0.03f * p
+                            scaleX = s
+                            scaleY = s
+                            translationY = (1f - p) * 18f
                         }
+                    ) {
+                        WelcomeHeading(appName, compact = compactHeading)
                         Spacer(Modifier.height(if (compactHeight) 8.dp else 16.dp))
                     }
                 }
-                items(spaces, key = { "space-${it.id}" }) { space ->
-                    var cardVisible by remember(space.id) { mutableStateOf(false) }
-                    LaunchedEffect(space.id) { cardVisible = true }
-                    AnimatedVisibility(
-                        visible = cardVisible,
-                        modifier = Modifier.animateItem(),
-                        enter = fadeIn(tween(220)) + scaleIn(tween(220), initialScale = 0.97f),
-                        label = "Space card",
-                    ) {
-                        SpaceCard(
-                            space = space,
-                            count = entries.count { it.spaceId == space.id },
-                            onOpen = { onOpen(space.id) },
-                            onEdit = { editing = space },
-                            onDelete = { deleting = space },
-                        )
-                    }
+                itemsIndexed(
+                    spaces,
+                    key = { _, space -> "space-${space.id}" },
+                    contentType = { _, _ -> "space-card" },
+                ) { index, space ->
+                    val cardModifier =
+                        if (index < HOME_INTRO_STAGGER_LIMIT && introProgress.value < 1f) {
+                            Modifier.animateItem().graphicsLayer {
+                                val p = computeIntroCardProgress(introProgress.value, index)
+                                alpha = p
+                                val s = 0.97f + 0.03f * p
+                                scaleX = s
+                                scaleY = s
+                            }
+                        } else {
+                            Modifier.animateItem()
+                        }
+                    SpaceCard(
+                        space = space,
+                        count = countsBySpace[space.id] ?: 0,
+                        modifier = cardModifier,
+                        onOpen = { onOpen(space.id) },
+                        onEdit = { editing = space },
+                        onDelete = { deleting = space },
+                    )
                 }
                 if (!creating) {
                     item(key = "create-space") { NewSpaceCard { creating = true } }
@@ -289,7 +334,7 @@ fun SpacesScreen(
         }
     }
     deleting?.let { space ->
-        val count = entries.count { it.spaceId == space.id }
+        val count = countsBySpace[space.id] ?: 0
         AlertDialog(
             onDismissRequest = { deleting = null },
             title = { Text("Delete ${space.name}?") },
@@ -369,12 +414,14 @@ private fun WelcomeHeading(appName: String, compact: Boolean) {
 private fun SpaceCard(
     space: SpaceEntity,
     count: Int,
+    modifier: Modifier = Modifier,
     onOpen: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
 ) {
     var menu by remember { mutableStateOf(false) }
-    Box(Modifier.fillMaxWidth()) {
+    val badgeTint = remember(space.color) { parseColor(space.color).copy(alpha = 0.2f) }
+    Box(modifier.fillMaxWidth()) {
         Surface(
             onClick = onOpen,
             modifier = Modifier.fillMaxWidth().heightIn(min = 136.dp),
@@ -384,7 +431,7 @@ private fun SpaceCard(
         ) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Surface(
-                    color = parseColor(space.color).copy(alpha = 0.2f),
+                    color = badgeTint,
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.size(40.dp),
                 ) {

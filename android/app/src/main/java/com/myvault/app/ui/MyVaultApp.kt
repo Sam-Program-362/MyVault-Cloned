@@ -64,6 +64,7 @@ fun MyVaultApp(vault: VaultViewModel) {
     val busy by vault.busy.collectAsState()
     val storedMedia by vault.storedMedia.collectAsState()
     var screen by rememberSaveable { mutableStateOf("spaces") }
+    var hasPlayedHomeIntro by rememberSaveable { mutableStateOf(false) }
     var settingsReturn by rememberSaveable { mutableStateOf("spaces") }
     var selectedSpaceId by rememberSaveable { mutableStateOf<String?>(null) }
     var showTags by rememberSaveable { mutableStateOf(false) }
@@ -372,6 +373,8 @@ fun MyVaultApp(vault: VaultViewModel) {
                                     settings.appName,
                                     spaces,
                                     entries,
+                                    hasPlayedIntro = hasPlayedHomeIntro,
+                                    onIntroPlayed = { hasPlayedHomeIntro = true },
                                     onOpen = {
                                         selectedSpaceId = it
                                         screen = "entries"
