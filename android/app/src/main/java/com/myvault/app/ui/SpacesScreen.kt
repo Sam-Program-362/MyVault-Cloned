@@ -126,9 +126,9 @@ private fun isGraphemeContinuation(codePoint: Int): Boolean =
         codePoint == 0xFE0F || // variation selector-16
         codePoint == 0x20E3 || // combining enclosing keycap
         codePoint in 0x1F3FB..0x1F3FF || // skin tone modifiers
-        Character.getType(codePoint) == Character.NON_SPACING_MARK ||
-        Character.getType(codePoint) == Character.COMBINING_SPACING_MARK ||
-        Character.getType(codePoint) == Character.ENCLOSING_MARK
+        Character.getType(codePoint) == Character.NON_SPACING_MARK.toInt() ||
+        Character.getType(codePoint) == Character.COMBINING_SPACING_MARK.toInt() ||
+        Character.getType(codePoint) == Character.ENCLOSING_MARK.toInt()
 
 /** True for code points that belong to an emoji (or an emoji combining sequence). */
 private fun isEmojiCodePoint(codePoint: Int): Boolean =
