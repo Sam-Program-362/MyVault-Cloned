@@ -497,7 +497,7 @@ fun TagsSettingsPanel(
 }
 
 @Composable
-private fun AppearanceSettings(
+internal fun AppearanceSettings(
     settings: AppSettings,
     onUpdate: ((AppSettings) -> AppSettings) -> Unit,
     onChooseWallpaper: () -> Unit,

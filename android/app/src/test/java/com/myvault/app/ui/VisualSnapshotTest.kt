@@ -1,9 +1,13 @@
 package com.myvault.app.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -534,5 +538,149 @@ class VisualSnapshotTest {
             }
         }
         composeRule.onRoot().captureRoboImage("build/outputs/roborazzi/settings_tags_light.png")
+    }
+
+    @Test
+    fun settingsAppearanceAccentSwatchesDark() {
+        val settings = AppSettings(mode = "dark")
+        composeRule.setContent {
+            VaultTheme(settings = settings) {
+                Box(
+                    Modifier.fillMaxSize()
+                        .background(MaterialTheme.colorScheme.background)
+                        .padding(16.dp)
+                ) {
+                    Column(
+                        Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        AppearanceSettings(
+                            settings = settings,
+                            onUpdate = {},
+                            onChooseWallpaper = {},
+                        )
+                    }
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onRoot().captureRoboImage("build/outputs/roborazzi/settings_appearance_accent_dark.png")
+    }
+
+    @Test
+    fun settingsAppearanceAccentSwatchesLight() {
+        val settings = AppSettings(mode = "light")
+        composeRule.setContent {
+            VaultTheme(settings = settings) {
+                Box(
+                    Modifier.fillMaxSize()
+                        .background(MaterialTheme.colorScheme.background)
+                        .padding(16.dp)
+                ) {
+                    Column(
+                        Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        AppearanceSettings(
+                            settings = settings,
+                            onUpdate = {},
+                            onChooseWallpaper = {},
+                        )
+                    }
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onRoot().captureRoboImage("build/outputs/roborazzi/settings_appearance_accent_light.png")
+    }
+
+    @Test
+    fun colorPickerDialogDark() {
+        composeRule.setContent {
+            VaultTheme(settings = AppSettings(mode = "dark")) {
+                Box(
+                    Modifier.fillMaxSize()
+                        .background(MaterialTheme.colorScheme.background)
+                        .padding(16.dp)
+                ) {
+                    ColorPickerContent(color = "#4F46E5", onColorChange = {})
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onRoot().captureRoboImage("build/outputs/roborazzi/color_picker_dark.png")
+    }
+
+    @Test
+    fun colorPickerDialogLight() {
+        composeRule.setContent {
+            VaultTheme(settings = AppSettings(mode = "light")) {
+                Box(
+                    Modifier.fillMaxSize()
+                        .background(MaterialTheme.colorScheme.background)
+                        .padding(16.dp)
+                ) {
+                    ColorPickerContent(color = "#4F46E5", onColorChange = {})
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onRoot().captureRoboImage("build/outputs/roborazzi/color_picker_light.png")
+    }
+
+    @Test
+    fun spaceCreateDialogDark() {
+        composeRule.setContent {
+            VaultTheme(settings = AppSettings(mode = "dark")) {
+                Box(
+                    Modifier.fillMaxSize()
+                        .background(MaterialTheme.colorScheme.background)
+                        .padding(16.dp)
+                ) {
+                    SpaceDialogContent(
+                        name = "New space",
+                        description = "",
+                        color = "#4F46E5",
+                        icon = "📁",
+                        onNameChange = {},
+                        onDescriptionChange = {},
+                        onColorChange = {},
+                        onIconChange = {},
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onRoot().captureRoboImage("build/outputs/roborazzi/space_create_dialog_dark.png")
+    }
+
+    @Test
+    fun spaceCreateDialogLight() {
+        composeRule.setContent {
+            VaultTheme(settings = AppSettings(mode = "light")) {
+                Box(
+                    Modifier.fillMaxSize()
+                        .background(MaterialTheme.colorScheme.background)
+                        .padding(16.dp)
+                ) {
+                    SpaceDialogContent(
+                        name = "New space",
+                        description = "",
+                        color = "#4F46E5",
+                        icon = "📁",
+                        onNameChange = {},
+                        onDescriptionChange = {},
+                        onColorChange = {},
+                        onIconChange = {},
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onRoot().captureRoboImage("build/outputs/roborazzi/space_create_dialog_light.png")
     }
 }
