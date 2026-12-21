@@ -306,7 +306,7 @@ fun ColorPickerContent(
             Canvas(
                 Modifier
                     .fillMaxSize()
-                    .onSizeChanged { svSize = it.size }
+                    .onSizeChanged { svSize = it }
                     .pointerInput(svSize) {
                         detectDragGestures { change, _ ->
                             val w = svSize.width.coerceAtLeast(1)
@@ -334,7 +334,7 @@ fun ColorPickerContent(
                     .fillMaxWidth()
                     .height(24.dp)
                     .clip(RoundedCornerShape(6.dp))
-                    .onSizeChanged { hueSize = it.size }
+                    .onSizeChanged { hueSize = it }
                     .pointerInput(hueSize) {
                         detectDragGestures { change, _ ->
                             val w = hueSize.width.coerceAtLeast(1)
