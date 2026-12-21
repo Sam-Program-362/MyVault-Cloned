@@ -1,23 +1,38 @@
 "use client";
 
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
-import { Loader2, Lock, Sparkles } from "lucide-react";
+import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { AlertTriangle, Loader2, Lock, RefreshCw, Sparkles } from "lucide-react";
 
 interface Props {
   children: ReactNode;
 }
 
 export default function VaultLockGate({ children }: Props) {
-  const [status, setStatus] = useState<"loading" | "locked" | "unlocked">("loading");
+  const [status, setStatus] = useState<"loading" | "locked" | "unlocked" | "error">("loading");
   const [passcode, setPasscode] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  const checkStatus = useCallback(async () => {
+    setStatus("loading");
+    try {
+      const res = await fetch("/api/auth/status", { cache: "no-store" });
+      if (!res.ok) {
+        setStatus("error");
+        return;
+      }
+      const data = (await res.json()) as { lockEnabled: boolean; authenticated: boolean };
+      setStatus(data.lockEnabled && !data.authenticated ? "locked" : "unlocked");
+    } catch {
+      setStatus("error");
+    }
+  }, []);
 
   useEffect(() => {
     let active = true;
     fetch("/api/auth/status", { cache: "no-store" })
       .then(async (res) => {
-        if (!res.ok) return { lockEnabled: false, authenticated: true };
+        if (!res.ok) throw new Error("Auth status check failed");
         return (await res.json()) as { lockEnabled: boolean; authenticated: boolean };
       })
       .then((data) => {
@@ -25,7 +40,7 @@ export default function VaultLockGate({ children }: Props) {
         setStatus(data.lockEnabled && !data.authenticated ? "locked" : "unlocked");
       })
       .catch(() => {
-        if (active) setStatus("unlocked");
+        if (active) setStatus("error");
       });
     return () => {
       active = false;
@@ -62,6 +77,31 @@ export default function VaultLockGate({ children }: Props) {
       <div className="default-wallpaper-splash flex min-h-screen items-center justify-center text-[#EAE9E4]">
         <Loader2 className="animate-spin text-[#A5B4FC]" size={26} aria-label="Loading vault" />
       </div>
+    );
+  }
+
+  if (status === "error") {
+    return (
+      <main className="default-wallpaper-splash flex min-h-screen items-center justify-center px-4 text-[#EAE9E4]">
+        <div className="w-full max-w-sm rounded-2xl border border-[#373734] bg-[#202020]/95 p-7 shadow-2xl backdrop-blur">
+          <div className="mb-3 flex items-center gap-2 text-[#FCA5A5]">
+            <AlertTriangle size={18} />
+            <span className="text-xs font-semibold uppercase tracking-[0.16em]">Connection error</span>
+          </div>
+          <h1 className="text-xl font-bold text-[#EAE9E4]">Unable to verify vault status</h1>
+          <p className="mt-2 text-sm text-[#9F9E96]">
+            Could not reach the server to verify your session. Check your connection and try again.
+          </p>
+          <button
+            type="button"
+            onClick={() => void checkStatus()}
+            className="mt-5 flex w-full items-center justify-center gap-2 rounded-xl bg-[#4F46E5] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#4338CA]"
+          >
+            <RefreshCw size={15} />
+            Retry
+          </button>
+        </div>
+      </main>
     );
   }
 

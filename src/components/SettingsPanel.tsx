@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { useAppData } from "@/context/AppDataContext";
 import { api } from "@/lib/api";
+import { accessibleTagChipColors } from "@/lib/colorContrast";
 import { formatBytes } from "@/lib/imageValidation";
 import type { AppSettings, StorageSummary } from "@/lib/types";
 
@@ -36,7 +37,7 @@ const RADII: { value: AppSettings["radius"]; label: string }[] = [
 ];
 
 export default function SettingsPanel({ onClose }: { onClose: () => void }) {
-  const { settings, updateSettings, spaces, tags, refreshTags } = useAppData();
+  const { isDark, settings, updateSettings, spaces, tags, refreshTags } = useAppData();
   const spaceNameById = new Map(spaces.map((s) => [s.id, s.name]));
   const [appName, setAppName] = useState(settings?.appName ?? "MyVault");
   const [uploadingWallpaper, setUploadingWallpaper] = useState(false);
@@ -188,7 +189,7 @@ export default function SettingsPanel({ onClose }: { onClose: () => void }) {
                   />
                   <button
                     onClick={() => updateSettings({ appName: appName.trim() || "MyVault" })}
-                    className="accent-bg ui-radius px-4 py-2 text-sm font-semibold text-white"
+                    className="ui-radius bg-[#4F46E5] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#4338CA]"
                   >
                     Save
                   </button>
@@ -366,52 +367,62 @@ export default function SettingsPanel({ onClose }: { onClose: () => void }) {
                 <p className="text-xs font-semibold uppercase tracking-wide text-neutral-400">Saved reusable tags</p>
                 <div className="mt-2 flex flex-wrap gap-2">
                   {reusableTags.length === 0 && <p className="text-xs text-neutral-400">None yet.</p>}
-                  {reusableTags.map((tag) => (
-                    <span
-                      key={tag.id}
-                      className="flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium"
-                      style={{ background: tag.color, color: tag.textColor }}
-                    >
-                      <span>{tag.name}</span>
-                      <span className="rounded bg-black/20 px-1.5 py-0.5 text-[10px] font-normal">
-                        {tag.spaceId ? `Local · ${spaceNameById.get(tag.spaceId) ?? "Space"}` : "Global"}
-                      </span>
-                      <button
-                        onClick={async () => {
-                          if (confirm(`Delete tag “${tag.name}” from all entries?`)) {
-                            await api.tags.remove(tag.id);
-                            refreshTags();
-                          }
-                        }}
+                  {reusableTags.map((tag) => {
+                    const chip = accessibleTagChipColors(tag.color, isDark, false);
+                    return (
+                      <span
+                        key={tag.id}
+                        className="flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium"
+                        style={{ background: chip.container, color: chip.content, borderColor: chip.border }}
                       >
-                        <Trash2 size={11} />
-                      </button>
-                    </span>
-                  ))}
+                        <span>{tag.name}</span>
+                        <span className="rounded bg-black/10 px-1.5 py-0.5 text-[10px] font-medium dark:bg-white/10">
+                          {tag.spaceId ? `Local · ${spaceNameById.get(tag.spaceId) ?? "Space"}` : "Global"}
+                        </span>
+                        <button
+                          type="button"
+                          aria-label={`Delete tag ${tag.name}`}
+                          onClick={async () => {
+                            if (confirm(`Delete tag “${tag.name}” from all entries?`)) {
+                              await api.tags.remove(tag.id);
+                              refreshTags();
+                            }
+                          }}
+                        >
+                          <Trash2 size={11} />
+                        </button>
+                      </span>
+                    );
+                  })}
                 </div>
               </div>
               <div>
                 <p className="text-xs font-semibold uppercase tracking-wide text-neutral-400">One-off tags</p>
                 <div className="mt-2 flex flex-wrap gap-2">
                   {oneOffTags.length === 0 && <p className="text-xs text-neutral-400">None yet.</p>}
-                  {oneOffTags.map((tag) => (
-                    <span
-                      key={tag.id}
-                      className="flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium opacity-80"
-                      style={{ background: tag.color, color: tag.textColor }}
-                    >
-                      {tag.name}
-                      <button
-                        onClick={async () => {
-                          await api.tags.update(tag.id, { reusable: true });
-                          refreshTags();
-                        }}
-                        title="Make reusable"
+                  {oneOffTags.map((tag) => {
+                    const chip = accessibleTagChipColors(tag.color, isDark, false);
+                    return (
+                      <span
+                        key={tag.id}
+                        className="flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium"
+                        style={{ background: chip.container, color: chip.content, borderColor: chip.border }}
                       >
-                        <Check size={11} />
-                      </button>
-                    </span>
-                  ))}
+                        {tag.name}
+                        <button
+                          type="button"
+                          aria-label={`Make ${tag.name} reusable`}
+                          onClick={async () => {
+                            await api.tags.update(tag.id, { reusable: true });
+                            refreshTags();
+                          }}
+                          title="Make reusable"
+                        >
+                          <Check size={11} />
+                        </button>
+                      </span>
+                    );
+                  })}
                 </div>
               </div>
             </div>
@@ -429,7 +440,7 @@ export default function SettingsPanel({ onClose }: { onClose: () => void }) {
                 <button
                   onClick={handleExport}
                   disabled={exporting}
-                  className="accent-bg ui-radius mt-3 flex items-center gap-2 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60"
+                  className="ui-radius mt-3 flex items-center gap-2 bg-[#4F46E5] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#4338CA] disabled:opacity-60"
                 >
                   {exporting ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}
                   Export JSON

@@ -4,21 +4,9 @@ import { useMemo, useState } from "react";
 import { Check, Globe, Folder, Plus, X } from "lucide-react";
 import { useAppData } from "@/context/AppDataContext";
 import { api } from "@/lib/api";
+import { accessibleTagChipColors, CANONICAL_TAG_COLORS } from "@/lib/colorContrast";
 import { normalizeDisplayName, normalizeTagKey, visibleTagsForSpace } from "@/lib/tagIdentity";
 import type { Tag } from "@/lib/types";
-
-const COLOR_CHOICES = [
-  "#6366f1",
-  "#ec4899",
-  "#f59e0b",
-  "#10b981",
-  "#06b6d4",
-  "#8b5cf6",
-  "#ef4444",
-  "#64748b",
-  "#0ea5e9",
-  "#84cc16",
-];
 
 interface Props {
   spaceId?: string;
@@ -28,10 +16,10 @@ interface Props {
 }
 
 export default function TagPicker({ spaceId, selected, onChange, onPendingChange }: Props) {
-  const { tags, refreshTags } = useAppData();
+  const { isDark, tags, refreshTags } = useAppData();
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
-  const [newColor, setNewColor] = useState(COLOR_CHOICES[0]);
+  const [newColor, setNewColor] = useState<string>(CANONICAL_TAG_COLORS[0]);
   const [saveForFuture, setSaveForFuture] = useState(true);
   const [scope, setScope] = useState<"global" | "local">(spaceId ? "local" : "global");
   const [creating, setCreating] = useState(false);
@@ -93,18 +81,26 @@ export default function TagPicker({ spaceId, selected, onChange, onPendingChange
   return (
     <div className="relative" aria-busy={creating} inert={creating}>
       <div className="tag-picker-row">
-        {selected.map((tag) => (
-          <span
-            key={tag.id}
-            className="flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium"
-            style={{ background: tag.color, color: tag.textColor }}
-          >
-            {tag.name}
-            <button type="button" onClick={() => removeTag(tag.id)} aria-label={`Remove ${tag.name} tag`} className="opacity-80 hover:opacity-100">
-              <X size={11} />
-            </button>
-          </span>
-        ))}
+        {selected.map((tag) => {
+          const chip = accessibleTagChipColors(tag.color, isDark, false);
+          return (
+            <span
+              key={tag.id}
+              className="flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium"
+              style={{ background: chip.container, color: chip.content, borderColor: chip.border }}
+            >
+              {tag.name}
+              <button
+                type="button"
+                onClick={() => removeTag(tag.id)}
+                aria-label={`Remove ${tag.name} tag`}
+                className="opacity-80 hover:opacity-100"
+              >
+                <X size={11} />
+              </button>
+            </span>
+          );
+        })}
         <input
           value={query}
           onChange={(e) => setQuery(e.target.value)}
@@ -140,7 +136,7 @@ export default function TagPicker({ spaceId, selected, onChange, onPendingChange
               >
                 <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: tag.color }} />
                 <span className="truncate text-neutral-700 dark:text-neutral-200">{tag.name}</span>
-                <span className="ml-auto shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium text-neutral-500 bg-black/5 dark:bg-white/10 dark:text-neutral-300">
+                <span className="ml-auto shrink-0 rounded bg-black/5 px-1.5 py-0.5 text-[10px] font-medium text-neutral-500 dark:bg-white/10 dark:text-neutral-300">
                   {tag.spaceId ? "Local" : "Global"}
                 </span>
               </button>
@@ -182,14 +178,14 @@ export default function TagPicker({ spaceId, selected, onChange, onPendingChange
                 </div>
               )}
               <div className="flex flex-wrap gap-1.5">
-                {COLOR_CHOICES.map((c) => (
+                {CANONICAL_TAG_COLORS.map((c) => (
                   <button
                     key={c}
                     type="button"
                     aria-label={`Tag color ${c}`}
                     aria-pressed={newColor === c}
                     onClick={() => setNewColor(c)}
-                    className={`h-5 w-5 rounded-full ${newColor === c ? "ring-2 ring-offset-1 ring-neutral-500" : ""}`}
+                    className={`h-5 w-5 rounded-full ${newColor === c ? "ring-2 ring-neutral-500 ring-offset-1" : ""}`}
                     style={{ background: c }}
                   />
                 ))}
@@ -201,7 +197,7 @@ export default function TagPicker({ spaceId, selected, onChange, onPendingChange
                   aria-pressed={saveForFuture}
                   onClick={() => setSaveForFuture((v) => !v)}
                   className={`flex h-4 w-4 items-center justify-center rounded border ${
-                    saveForFuture ? "accent-bg border-transparent text-white" : "border-neutral-400"
+                    saveForFuture ? "border-transparent bg-[#4F46E5] text-white" : "border-neutral-400"
                   }`}
                 >
                   {saveForFuture && <Check size={11} />}
