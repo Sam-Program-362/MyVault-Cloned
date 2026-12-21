@@ -1002,11 +1002,24 @@ mark {
 
 /* Full-screen standalone PWA safe-area support (iOS notch / Dynamic Island & Android gesture bar) */
 @media (display-mode: standalone), (display-mode: fullscreen) {
+  html,
   body {
     overscroll-behavior-y: none;
   }
+  button,
+  a,
+  [role="button"] {
+    -webkit-tap-highlight-color: transparent;
+  }
   .app-header {
     padding-top: max(0.5rem, env(safe-area-inset-top));
+    padding-left: max(0.75rem, env(safe-area-inset-left));
+    padding-right: max(0.75rem, env(safe-area-inset-right));
+  }
+  main {
+    padding-bottom: max(1.5rem, env(safe-area-inset-bottom));
+  }
+  aside {
     padding-left: max(0.75rem, env(safe-area-inset-left));
     padding-right: max(0.75rem, env(safe-area-inset-right));
   }

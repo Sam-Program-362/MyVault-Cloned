@@ -8,7 +8,8 @@ interface BeforeInstallPromptEvent extends Event {
   userChoice: Promise<{ outcome: "accepted" | "dismissed"; platform: string }>;
 }
 
-const DISMISS_KEY = "myvault_pwa_banner_dismissed";
+const DISMISS_UNTIL_KEY = "myvault_pwa_dismiss_until";
+const COOLDOWN_MS = 14 * 24 * 60 * 60 * 1000; // 14 days
 
 function isStandaloneDisplay(): boolean {
   if (typeof window === "undefined") return false;
@@ -45,13 +46,12 @@ export default function PwaManager() {
 
     if (isStandaloneDisplay()) return;
 
-    let wasDismissed = false;
     try {
-      wasDismissed = window.sessionStorage.getItem(DISMISS_KEY) === "1";
+      const until = Number(window.localStorage.getItem(DISMISS_UNTIL_KEY) || "0");
+      if (Number.isFinite(until) && until > Date.now()) return;
     } catch {
-      wasDismissed = false;
+      // Ignore storage access errors.
     }
-    if (wasDismissed) return;
 
     const onBeforeInstallPrompt = (event: Event) => {
       event.preventDefault();
@@ -68,7 +68,8 @@ export default function PwaManager() {
 
     let timer: ReturnType<typeof setTimeout> | null = null;
     if (isIosSafariBrowser()) {
-      timer = setTimeout(() => setShowIosGuide(true), 0);
+      // Gentle delay so the Splash screen feels calm and unobstructed on first load.
+      timer = setTimeout(() => setShowIosGuide(true), 4000);
     }
 
     return () => {
@@ -84,7 +85,7 @@ export default function PwaManager() {
     setDismissed(true);
     setIosGuideOpen(false);
     try {
-      window.sessionStorage.setItem(DISMISS_KEY, "1");
+      window.localStorage.setItem(DISMISS_UNTIL_KEY, String(Date.now() + COOLDOWN_MS));
     } catch {
       // Ignore storage errors.
     }
@@ -100,33 +101,48 @@ export default function PwaManager() {
   };
 
   return (
-    <div className="fixed bottom-4 right-4 z-50 max-w-xs">
-      <div className="flex items-center gap-2 rounded-2xl border border-white/15 bg-[#202020]/95 px-3.5 py-2.5 text-xs text-[#EAE9E4] shadow-2xl backdrop-blur">
+    <div
+      className="fixed inset-x-3 z-50 sm:inset-x-auto sm:right-4 sm:max-w-xs"
+      style={{ bottom: "max(1rem, env(safe-area-inset-bottom))" }}
+    >
+      <div className="flex items-center justify-between gap-2 rounded-2xl border border-black/10 bg-[#FFFFFF]/95 px-3.5 py-2 text-xs text-[#292825] shadow-2xl backdrop-blur dark:border-white/15 dark:bg-[#202020]/95 dark:text-[#EAE9E4]">
         {deferredPrompt ? (
           <button
             type="button"
             onClick={() => void handleInstall()}
-            className="flex items-center gap-2 font-semibold text-[#EAE9E4] hover:text-white"
+            className="flex min-w-0 flex-1 items-center gap-2.5 py-1 text-left font-semibold"
           >
-            <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-[#4F46E5] text-white">
-              <Download size={13} />
-            </span>
-            <span>Install MyVault app</span>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src="/icons/icon-192.png"
+              alt=""
+              width={26}
+              height={26}
+              className="h-6 w-6 shrink-0 rounded-md"
+            />
+            <span className="truncate">Install MyVault app</span>
+            <Download size={14} className="ml-auto shrink-0 text-[#4F46E5] dark:text-[#A5B4FC]" />
           </button>
         ) : (
-          <div className="flex flex-col gap-1">
+          <div className="flex min-w-0 flex-1 flex-col gap-1 py-1">
             <button
               type="button"
               onClick={() => setIosGuideOpen((v) => !v)}
-              className="flex items-center gap-2 text-left font-semibold text-[#EAE9E4]"
+              className="flex items-center gap-2.5 text-left font-semibold"
             >
-              <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-[#4F46E5] text-white">
-                <Share size={13} />
-              </span>
-              <span>Install full-screen app</span>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src="/icons/icon-192.png"
+                alt=""
+                width={26}
+                height={26}
+                className="h-6 w-6 shrink-0 rounded-md"
+              />
+              <span className="truncate">Install full-screen app</span>
+              <Share size={13} className="ml-auto shrink-0 text-[#4F46E5] dark:text-[#A5B4FC]" />
             </button>
             {iosGuideOpen && (
-              <p className="pl-8 text-[11px] leading-snug text-[#9F9E96]">
+              <p className="pl-8 text-[11px] leading-snug text-[#64635E] dark:text-[#9F9E96]">
                 Tap <strong>Share</strong> in Safari, then choose <strong>Add to Home Screen</strong>.
               </p>
             )}
@@ -136,9 +152,9 @@ export default function PwaManager() {
           type="button"
           onClick={handleDismiss}
           aria-label="Dismiss install prompt"
-          className="ml-1 rounded-lg p-1 text-[#9F9E96] hover:bg-white/10 hover:text-white"
+          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-[#64635E] transition hover:bg-black/5 hover:text-[#292825] dark:text-[#9F9E96] dark:hover:bg-white/10 dark:hover:text-white"
         >
-          <X size={13} />
+          <X size={15} />
         </button>
       </div>
     </div>

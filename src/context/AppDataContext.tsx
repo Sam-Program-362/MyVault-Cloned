@@ -43,6 +43,14 @@ function applyTheme(settings: AppSettings): boolean {
   root.style.setProperty("--radius-ui", RADIUS_SCALES[settings.radius] ?? "1.1rem");
   root.classList.toggle("dark", isDark);
   document.title = settings.appName || "MyVault";
+  const themeColor = isDark ? "#191918" : "#F9F8F6";
+  let meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]:not([media])');
+  if (!meta) {
+    meta = document.createElement("meta");
+    meta.name = "theme-color";
+    document.head.appendChild(meta);
+  }
+  meta.content = themeColor;
   return isDark;
 }
 
