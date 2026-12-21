@@ -79,9 +79,7 @@ jobs:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: |
-          bash android/ci/prepare-signing.sh "$RUNNER_TEMP/release.keystore"
-          echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/release.keystore" >> "$GITHUB_ENV"
+        run: bash android/ci/prepare-signing.sh
 
       - name: Run unit tests & assemble signed Release APK
         working-directory: android
@@ -110,7 +108,7 @@ jobs:
 
       - name: Cleanup keystore
         if: always()
-        run: rm -f "$RUNNER_TEMP/release.keystore"
+        run: rm -f "$RUNNER_TEMP/myvault-release.keystore" "$RUNNER_TEMP/release.keystore"
 
       - name: Upload Signed Release APK
         uses: actions/upload-artifact@v4
