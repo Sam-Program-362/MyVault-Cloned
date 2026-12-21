@@ -161,7 +161,9 @@ private fun isEmojiCodePoint(codePoint: Int): Boolean =
 fun isSingleGraphemeEmoji(text: String): Boolean {
     if (text.isEmpty()) return false
     if (countGraphemeClusters(text) != 1) return false
-    return text.codePoints().toArray().any { isEmojiCodePoint(it) }
+    val cps = text.codePoints().toArray()
+    return cps.any { isEmojiCodePoint(it) } &&
+        cps.all { it == 0x200D || isEmojiCodePoint(it) || isGraphemeContinuation(it) }
 }
 
 /** A native equivalent of the web's always-dark, branded space selector. */
@@ -615,10 +617,10 @@ internal fun SpaceDialogContent(
 
 @Composable
 private fun SpaceIconChoices(selected: String, onChoose: (String) -> Unit) {
-    var customEmoji by rememberSaveable { mutableStateOf("") }
+    val isCustomSelected = selected.isNotEmpty() && selected !in spaceIcons
+    var customEmoji by rememberSaveable(selected) { mutableStateOf(if (isCustomSelected) selected else "") }
     var customError by remember { mutableStateOf(false) }
     var showCustom by rememberSaveable { mutableStateOf(false) }
-    val isCustomSelected = customEmoji.isNotEmpty() && selected == customEmoji
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(Modifier.horizontalScroll(rememberScrollState())) {
             spaceIcons.forEach { choice ->
@@ -636,7 +638,7 @@ private fun SpaceIconChoices(selected: String, onChoose: (String) -> Unit) {
                         color =
                             if (selected == choice)
                                 MaterialTheme.colorScheme.primary.copy(alpha = 0.24f)
-                            else Color.White.copy(alpha = 0.06f),
+                            else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
                     ) {
                         Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
                             Text(choice, fontSize = 21.sp)
@@ -658,13 +660,13 @@ private fun SpaceIconChoices(selected: String, onChoose: (String) -> Unit) {
                     color =
                         if (isCustomSelected)
                             MaterialTheme.colorScheme.primary.copy(alpha = 0.24f)
-                        else Color.White.copy(alpha = 0.06f),
+                        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
                 ) {
                     Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
                         Icon(
                             Icons.Default.Edit,
                             contentDescription = null,
-                            tint = Color.White.copy(alpha = 0.7f),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(18.dp),
                         )
                     }

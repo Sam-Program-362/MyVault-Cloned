@@ -3,6 +3,7 @@ package com.myvault.app.ui
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,7 +14,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
@@ -31,6 +31,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -52,6 +53,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.pow
 import kotlin.math.roundToInt
@@ -282,6 +284,10 @@ fun ColorPickerContent(
 
     var svSize by remember { mutableStateOf(IntSize.Zero) }
     var hueSize by remember { mutableStateOf(IntSize.Zero) }
+    val currentHue by rememberUpdatedState(hue)
+    val currentSat by rememberUpdatedState(saturation)
+    val currentVal by rememberUpdatedState(value)
+    val currentOnChange by rememberUpdatedState(onColorChange)
 
     val hueBarColors =
         remember {
@@ -305,12 +311,21 @@ fun ColorPickerContent(
                     .fillMaxSize()
                     .onSizeChanged { svSize = it }
                     .pointerInput(svSize) {
+                        detectTapGestures { offset ->
+                            val w = svSize.width.coerceAtLeast(1)
+                            val h = svSize.height.coerceAtLeast(1)
+                            val ns = (offset.x / w).coerceIn(0f, 1f)
+                            val nv = 1f - (offset.y / h).coerceIn(0f, 1f)
+                            currentOnChange(hsvToHex(currentHue, ns, nv))
+                        }
+                    }
+                    .pointerInput(svSize) {
                         detectDragGestures { change, _ ->
                             val w = svSize.width.coerceAtLeast(1)
                             val h = svSize.height.coerceAtLeast(1)
                             val ns = (change.position.x / w).coerceIn(0f, 1f)
                             val nv = 1f - (change.position.y / h).coerceIn(0f, 1f)
-                            onColorChange(hsvToHex(hue, ns, nv))
+                            currentOnChange(hsvToHex(currentHue, ns, nv))
                             change.consume()
                         }
                     },
@@ -325,6 +340,7 @@ fun ColorPickerContent(
             Modifier.fillMaxWidth()
                 .heightIn(min = 48.dp)
                 .padding(vertical = 6.dp),
+            contentAlignment = Alignment.Center,
         ) {
             Canvas(
                 Modifier
@@ -333,10 +349,17 @@ fun ColorPickerContent(
                     .clip(RoundedCornerShape(6.dp))
                     .onSizeChanged { hueSize = it }
                     .pointerInput(hueSize) {
+                        detectTapGestures { offset ->
+                            val w = hueSize.width.coerceAtLeast(1)
+                            val nh = ((offset.x / w).coerceIn(0f, 1f)) * 360f
+                            currentOnChange(hsvToHex(nh, currentSat, currentVal))
+                        }
+                    }
+                    .pointerInput(hueSize) {
                         detectDragGestures { change, _ ->
                             val w = hueSize.width.coerceAtLeast(1)
                             val nh = ((change.position.x / w).coerceIn(0f, 1f)) * 360f
-                            onColorChange(hsvToHex(nh, saturation, value))
+                            currentOnChange(hsvToHex(nh, currentSat, currentVal))
                             change.consume()
                         }
                     },
@@ -373,7 +396,7 @@ fun ColorPickerContent(
         val contrastLight = wcagContrastRatio(parseColor(safeColor), Color.White)
         val contrastDark = wcagContrastRatio(parseColor(safeColor), Color(0xFF121212))
         Text(
-            "Aa  ${"%.2f".format(contrastLight)}:1 light · ${"%.2f".format(contrastDark)}:1 dark",
+            "Aa  ${String.format(Locale.US, "%.2f", contrastLight)}:1 light · ${String.format(Locale.US, "%.2f", contrastDark)}:1 dark",
             fontSize = 12.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

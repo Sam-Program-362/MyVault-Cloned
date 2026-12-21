@@ -4,6 +4,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.time.Instant
+import com.myvault.app.ui.isSingleGraphemeEmoji
 import com.myvault.app.ui.sanitizeHexColor
 
 /**
@@ -141,7 +142,7 @@ class ExportImportRepository(
                     id = newId,
                     name = space.name,
                     description = space.description,
-                    icon = space.icon,
+                    icon = space.icon.trim().takeIf { isSingleGraphemeEmoji(it) } ?: "\uD83D\uDCC1",
                     color = sanitizeHexColor(space.color),
                     sortOrder = nextOrder++,
                     createdAt = space.createdAt.toEpochMillis(),
