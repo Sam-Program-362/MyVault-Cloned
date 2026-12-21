@@ -63,6 +63,17 @@ async function setupMockApi(page: Page, mode: "dark" | "light") {
     const { pathname } = new URL(req.url());
     const ok = (body: unknown, status = 200) => route.fulfill({ status, json: body });
     if (pathname === "/api/auth/status") return ok({ lockEnabled: false, authenticated: true });
+    if (pathname === "/api/storage") {
+      return ok({
+        provider: "vercel-blob",
+        totalBytes: 3_420_160,
+        inUseBytes: 2_610_400,
+        unusedBytes: 809_760,
+        totalCount: 6,
+        inUseCount: 4,
+        unusedCount: 2,
+      });
+    }
     if (pathname === "/api/settings") return ok(settings);
     if (pathname === "/api/spaces") return ok(SAMPLE_SPACES);
     if (pathname === "/api/tags") return ok(SAMPLE_TAGS);
@@ -118,6 +129,15 @@ for (const vp of [
       animations: "disabled",
     });
 
+    await page.getByRole("button", { name: "Close editor" }).click();
+    await page.getByRole("button", { name: "Settings" }).click();
+    await page.getByRole("button", { name: "Storage" }).click();
+    await expect(page.getByText("Clean up unused images").first()).toBeVisible();
+    await page.screenshot({
+      path: path.join(OUT_DIR, `web_${vp.name}_settings_storage_dark.png`),
+      animations: "disabled",
+    });
+
     // 2. Light mode: Entries Cards -> Editor Markdown Preview
     await page.unroute("**/api/**");
     await setupMockApi(page, "light");
@@ -135,6 +155,16 @@ for (const vp of [
     await expect(page.locator("#entry-preview .md-code-card")).toBeVisible();
     await page.screenshot({
       path: path.join(OUT_DIR, `web_${vp.name}_editor_markdown_light.png`),
+      animations: "disabled",
+    });
+
+    // 3. Settings -> Storage tab (Light)
+    await page.getByRole("button", { name: "Close editor" }).click();
+    await page.getByRole("button", { name: "Settings" }).click();
+    await page.getByRole("button", { name: "Storage" }).click();
+    await expect(page.getByText("Clean up unused images").first()).toBeVisible();
+    await page.screenshot({
+      path: path.join(OUT_DIR, `web_${vp.name}_settings_storage_light.png`),
       animations: "disabled",
     });
   });

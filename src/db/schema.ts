@@ -74,3 +74,14 @@ export const entryTags = pgTable(
   },
   (table) => [primaryKey({ columns: [table.entryId, table.tagId] })],
 );
+
+// Uploaded image assets tracked across Vercel Blob or local disk storage.
+export const mediaAssets = pgTable("media_assets", {
+  id: uuid("id").primaryKey(),
+  url: text("url").notNull().unique(),
+  pathname: text("pathname").notNull(),
+  provider: text("provider").notNull().default("local"),
+  mimeType: text("mime_type").notNull(),
+  sizeBytes: integer("size_bytes").notNull(),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+});
