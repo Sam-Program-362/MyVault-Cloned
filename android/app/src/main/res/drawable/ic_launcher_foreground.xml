@@ -1,20 +1,56 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:aapt="http://schemas.android.com/aapt"
-    android:width="108dp" android:height="108dp"
-    android:viewportWidth="108" android:viewportHeight="108">
-    <!-- A refined version of the existing MyVault lock, inside the adaptive safe area. -->
-    <path android:pathData="M41,51v-8c0,-7.18 5.82,-13 13,-13s13,5.82 13,13v8"
-        android:fillColor="@android:color/transparent" android:strokeColor="#F7F6FF"
-        android:strokeWidth="5.5" android:strokeLineCap="round" />
-    <path android:pathData="M42,48h24c3.87,0 7,3.13 7,7v17c0,3.87 -3.13,7 -7,7H42c-3.87,0 -7,-3.13 -7,-7V55c0,-3.87 3.13,-7 7,-7z"
-        android:fillColor="#110D2F" android:fillAlpha="0.35" />
-    <path android:pathData="M42,46.5h24c3.87,0 7,3.13 7,7v17c0,3.87 -3.13,7 -7,7H42c-3.87,0 -7,-3.13 -7,-7v-17c0,-3.87 3.13,-7 7,-7z">
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Subtle drop shadow for depth against matte obsidian -->
+    <group android:translateY="1.4">
+        <path
+            android:pathData="M 65.81,24.68 L 76.57,24.68 Q 80.16,24.68 78.89,28.06 L 60.96,79.31 Q 59.48,83.32 55.05,83.32 L 52.52,83.32 Q 49.78,83.32 50.84,80.16 L 62.86,27.85 Q 63.49,24.68 65.81,24.68 Z"
+            android:fillColor="#05050A"
+            android:fillAlpha="0.32" />
+        <path
+            android:pathData="M 31.43,24.68 L 42.19,24.68 Q 44.51,24.68 45.35,27.63 L 59.27,70.67 L 56.32,79.31 Q 54.84,83.32 50.41,83.32 Q 47.67,83.32 46.41,79.53 L 29.11,28.06 Q 27.84,24.68 31.43,24.68 Z"
+            android:fillColor="#05050A"
+            android:fillAlpha="0.32" />
+    </group>
+
+    <!-- Right luminous periwinkle-to-indigo wing -->
+    <path android:pathData="M 65.81,24.68 L 76.57,24.68 Q 80.16,24.68 78.89,28.06 L 60.96,79.31 Q 59.48,83.32 55.05,83.32 L 52.52,83.32 Q 49.78,83.32 50.84,80.16 L 62.86,27.85 Q 63.49,24.68 65.81,24.68 Z">
         <aapt:attr name="android:fillColor">
-            <gradient android:type="linear" android:startX="35" android:startY="46"
-                android:endX="73" android:endY="78"
-                android:startColor="#B1AAFF" android:endColor="#665AF2" />
+            <gradient
+                android:type="linear"
+                android:startX="66.45"
+                android:startY="25.74"
+                android:endX="55.90"
+                android:endY="82.27">
+                <item android:color="#A5B4FC" android:offset="0" />
+                <item android:color="#6366F1" android:offset="0.44" />
+                <item android:color="#4338CA" android:offset="1" />
+            </gradient>
         </aapt:attr>
     </path>
-    <path android:pathData="M54,54.5a3,3 0,0 0,-1.4 5.65V66h2.8v-5.85A3,3 0,0 0,54 54.5z"
-        android:fillColor="#FAF9FF" />
+
+    <!-- Soft ambient-occlusion shadow along the fold intersection -->
+    <path
+        android:pathData="M 51.47,45.99 L 59.27,70.67 L 56.32,79.31 Q 55.05,82.69 52.52,83.32 L 50.84,80.16 L 56.53,55.48 Z"
+        android:fillColor="#141136"
+        android:fillAlpha="0.36" />
+
+    <!-- Left crisp warm alabaster wing -->
+    <path android:pathData="M 31.43,24.68 L 42.19,24.68 Q 44.51,24.68 45.35,27.63 L 59.27,70.67 L 56.32,79.31 Q 54.84,83.32 50.41,83.32 Q 47.67,83.32 46.41,79.53 L 29.11,28.06 Q 27.84,24.68 31.43,24.68 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="32.70"
+                android:startY="25.74"
+                android:endX="54.32"
+                android:endY="82.27">
+                <item android:color="#FFFFFF" android:offset="0" />
+                <item android:color="#F2F1EC" android:offset="0.68" />
+                <item android:color="#DCDAD2" android:offset="1" />
+            </gradient>
+        </aapt:attr>
+    </path>
 </vector>
