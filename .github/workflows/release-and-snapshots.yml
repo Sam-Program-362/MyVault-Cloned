@@ -75,10 +75,10 @@ jobs:
 
       - name: Prepare signing keystore
         env:
-          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           bash android/ci/prepare-signing.sh "$RUNNER_TEMP/release.keystore"
           echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/release.keystore" >> "$GITHUB_ENV"
@@ -86,24 +86,24 @@ jobs:
       - name: Run unit tests & assemble signed Release APK
         working-directory: android
         env:
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: ./gradlew --no-daemon -PrequireReleaseSigning=true :app:testDebugUnitTest :app:assembleRelease
 
       - name: Verify signed APK & optional update compatibility
         env:
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          RELEASE_INSTALLED_PACKAGE_ID: ${{ inputs.release_installed_package_id }}
-          RELEASE_CERT_SHA256: ${{ inputs.release_cert_sha256 }}
-          RELEASE_INSTALLED_VERSION_CODE: ${{ inputs.release_installed_version_code }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          ANDROID_INSTALLED_PACKAGE_ID: ${{ inputs.release_installed_package_id }}
+          ANDROID_EXPECTED_CERT_SHA256: ${{ inputs.release_cert_sha256 }}
+          ANDROID_INSTALLED_VERSION_CODE: ${{ inputs.release_installed_version_code }}
         run: |
           mkdir -p dist/release
           cp android/app/build/outputs/apk/release/app-release.apk dist/release/app-release.apk
           bash android/ci/verify-signing.sh dist/release/app-release.apk "$ANDROID_KEYSTORE_PATH"
           bash android/ci/apk-identity.sh dist/release/app-release.apk > dist/release/SIGNED-APK-IDENTITY.txt
-          if [ -n "${RELEASE_INSTALLED_PACKAGE_ID}${RELEASE_CERT_SHA256}${RELEASE_INSTALLED_VERSION_CODE}" ]; then
+          if [ -n "${ANDROID_INSTALLED_PACKAGE_ID}${ANDROID_EXPECTED_CERT_SHA256}${ANDROID_INSTALLED_VERSION_CODE}" ]; then
             bash android/ci/verify-release-update.sh dist/release/app-release.apk
           fi
           cat dist/release/SIGNED-APK-IDENTITY.txt

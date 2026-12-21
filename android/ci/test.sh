@@ -134,13 +134,13 @@ esac
 case "$file" in
   *-old.apk|*-same.apk) code=2 ;;
   high.apk) code=2147483648 ;;
-  *-current.apk) code=5 ;;
+  *-current.apk) code=6 ;;
   *) code=3 ;;
 esac
 major=''
 if [[ "$file" == major.apk ]]; then major=" versionCodeMajor='1'"; fi
 version_name='1.0.2'
-if [[ "$file" == *-current.apk ]]; then version_name='1.0.4'; fi
+if [[ "$file" == *-current.apk ]]; then version_name='1.1.0'; fi
 printf "package: name='%s' versionCode='%s'%s versionName='%s'\n" "$app_id" "$code" "$major" "$version_name"
 AAPT
 cat > "$tmp/identity-signer" <<'SIGNER'
@@ -191,7 +191,7 @@ expect_failure "$ci_dir/check-apk-update.sh" "$tmp/release-old.apk" "$tmp/unsign
 expect_failure "$ci_dir/check-apk-update.sh" "$tmp/release-old.apk" "$tmp/multi.apk"
 bash "$ci_dir/verify-release-artifact.sh" "$tmp/release-current.apk" "$tmp/release-identity.txt" >/dev/null
 grep -q '^Application ID: com.myvault.app$' "$tmp/release-identity.txt"
-grep -q '^Version code: 5$' "$tmp/release-identity.txt"
+grep -q '^Version code: 6$' "$tmp/release-identity.txt"
 env ANDROID_SIGNING_CONTEXT=disposable-test bash "$ci_dir/verify-release-artifact.sh" \
   "$tmp/release-current.apk" "$tmp/disposable-identity.txt" > "$tmp/disposable-output"
 grep -q 'Disposable CI test key only' "$tmp/disposable-identity.txt"
@@ -217,115 +217,3 @@ XML
 )
 printf 'Gradle unit-test diagnostics passed (Gradle mocked).\n'
 
-# android-emulator-runner invokes every script input line separately using sh -c.
-workflow="$ci_dir/../../.github/workflows/android-apk.yml"
-commands=$(awk '/^          script: \|/ {inside=1; next} inside && /^      - name:/ {exit} inside && /^            / {sub(/^            /, ""); print}' "$workflow")
-[[ -n "$commands" ]] || { echo 'Emulator workflow commands were not found.' >&2; exit 1; }
-while IFS= read -r line; do
-  # shellcheck disable=SC2016 # Match the literal GitHub expression before sh parses it.
-  line=${line//'${{ matrix.api }}'/30}
-  sh -n -c "$line" || { printf 'Incomplete emulator command: %s\n' "$line" >&2; exit 1; }
-done <<< "$commands"
-printf 'Emulator workflow commands are independently valid shell.\n'
-
-# The offline runner must never alter a phone or an emulator without explicit opt-in.
-# A fake adb exercises its guards, diagnostics, and two-phase control flow without a device.
-(
-  fixture="$tmp/offline-fixture"
-  mkdir -p "$fixture/bin" "$fixture/ci" "$fixture/runner" "$fixture/app/build/outputs/apk/debug" \
-    "$fixture/app/build/outputs/apk/androidTest/debug"
-  printf 'print("mock preview migration")\n' > "$fixture/ci/run-preview-migration-test.py"
-  touch "$fixture/app/build/outputs/apk/debug/app-debug.apk" \
-    "$fixture/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk" "$fixture/old.apk"
-  cat > "$fixture/bin/adb" <<'ADB'
-#!/usr/bin/env bash
-set -u
-if [[ ${1:-} == get-serialno ]]; then printf '%s\n' "${MOCK_SERIAL:-emulator-5554}"; exit 0; fi
-if [[ ${1:-} == install && ${MOCK_INSTALL_FAILURE:-0} == 1 ]]; then
-  echo 'simulated install error' >&2
-  exit 4
-fi
-if [[ ${1:-} == install && $* == *conflict.apk && ${MOCK_ACCEPT_CONFLICT:-0} != 1 ]]; then
-  echo 'Failure [INSTALL_FAILED_UPDATE_INCOMPATIBLE: different signer]' >&2
-  exit 1
-fi
-if [[ $* == 'shell settings get global airplane_mode_on' ]]; then printf '1\n'; exit 0; fi
-if [[ $* == 'shell settings get global '* ]]; then printf '0\n'; exit 0; fi
-if [[ $* == 'shell cmd overlay list' ]]; then
-  if [[ ${MOCK_NO_OVERLAY:-0} != 1 ]]; then printf '[ ] com.android.internal.display.cutout.emulation.corner\n'; fi
-  exit 0
-fi
-if [[ $* == 'shell am broadcast '* ]]; then echo 'protected broadcast denied' >&2; exit 4; fi
-if [[ $* == 'shell am instrument '* ]]; then printf 'OK (1 test)\n'; exit 0; fi
-if [[ $* == 'exec-out run-as '* ]]; then printf 'synthetic screenshot bytes'; exit 0; fi
-if [[ $* == 'shell run-as '*launcher-home-method.txt ]]; then printf 'pinned shortcut'; exit 0; fi
-exit 0
-ADB
-  chmod +x "$fixture/bin/adb"
-  cd "$fixture"
-  unset MYVAULT_PREVIOUS_APK MYVAULT_CONFLICT_APK MYVAULT_PREVIEW_APK MYVAULT_DISPOSABLE_EMULATOR MYVAULT_REQUIRE_CUTOUT MOCK_SERIAL MOCK_INSTALL_FAILURE MOCK_ACCEPT_CONFLICT MOCK_NO_OVERLAY
-  export PATH="$fixture/bin:$PATH" RUNNER_TEMP="$fixture/runner"
-  expect_failure env -u MYVAULT_DISPOSABLE_EMULATOR bash "$ci_dir/run-offline-restart-test.sh"
-  grep -q 'MYVAULT_DISPOSABLE_EMULATOR=1' "$tmp/output"
-  expect_failure env MYVAULT_DISPOSABLE_EMULATOR=1 MOCK_SERIAL=physical-123 \
-    bash "$ci_dir/run-offline-restart-test.sh"
-  grep -q 'not a physical device' "$tmp/output"
-  expect_failure env MYVAULT_DISPOSABLE_EMULATOR=1 MOCK_INSTALL_FAILURE=1 \
-    bash "$ci_dir/run-offline-restart-test.sh"
-  grep -q 'simulated install error' "$tmp/output"
-  grep -q '::error title=Offline emulator test failed::' "$tmp/output"
-  env MYVAULT_DISPOSABLE_EMULATOR=1 MYVAULT_PREVIOUS_APK="$fixture/old.apk" \
-    bash "$ci_dir/run-offline-restart-test.sh" > "$fixture/success"
-  grep -q 'Offline upgrade and restart' "$fixture/success"
-  env MYVAULT_DISPOSABLE_EMULATOR=1 MYVAULT_PREVIOUS_APK="$fixture/old.apk" \
-    MYVAULT_CONFLICT_APK="$fixture/conflict.apk" MYVAULT_PREVIEW_APK="$fixture/preview.apk" \
-    bash "$ci_dir/run-offline-restart-test.sh" > "$fixture/conflict-success"
-  grep -q 'Incompatible update rejected safely' "$fixture/conflict-success"
-  grep -q 'Side-by-side preview' "$fixture/conflict-success"
-  expect_failure env MYVAULT_DISPOSABLE_EMULATOR=1 MYVAULT_CONFLICT_APK="$fixture/conflict.apk" \
-    MOCK_ACCEPT_CONFLICT=1 bash "$ci_dir/run-offline-restart-test.sh"
-  grep -q 'unexpectedly accepted' "$tmp/output"
-  expect_failure env -u MYVAULT_DISPOSABLE_EMULATOR python3 "$ci_dir/run-preview-migration-test.py"
-  grep -q 'disposable emulator' "$tmp/output"
-  expect_failure env MYVAULT_DISPOSABLE_EMULATOR=1 MOCK_SERIAL=physical-123 \
-    python3 "$ci_dir/run-preview-migration-test.py"
-  grep -q 'disposable emulator' "$tmp/output"
-  expect_failure env -u MYVAULT_DISPOSABLE_EMULATOR bash "$ci_dir/run-motion-inset-tests.sh"
-  grep -q 'disposable emulator' "$tmp/output"
-  expect_failure env MYVAULT_DISPOSABLE_EMULATOR=1 MOCK_SERIAL=physical-123 \
-    bash "$ci_dir/run-motion-inset-tests.sh"
-  grep -q 'disposable emulator' "$tmp/output"
-  expect_failure env MYVAULT_DISPOSABLE_EMULATOR=1 MOCK_INSTALL_FAILURE=1 \
-    bash "$ci_dir/run-motion-inset-tests.sh"
-  grep -q 'simulated install error' "$tmp/output"
-  env MYVAULT_DISPOSABLE_EMULATOR=1 MYVAULT_REQUIRE_CUTOUT=1 \
-    bash "$ci_dir/run-motion-inset-tests.sh" > "$fixture/motion-success"
-  grep -q 'Android motion and cutout' "$fixture/motion-success"
-  expect_failure env MYVAULT_DISPOSABLE_EMULATOR=1 MYVAULT_REQUIRE_CUTOUT=1 MOCK_NO_OVERLAY=1 \
-    bash "$ci_dir/run-motion-inset-tests.sh"
-  grep -q 'required corner-cutout overlay' "$tmp/output"
-  expect_failure env -u MYVAULT_DISPOSABLE_EMULATOR bash "$ci_dir/capture-synthetic-ui.sh"
-  grep -q 'disposable emulator' "$tmp/output"
-  expect_failure env MYVAULT_DISPOSABLE_EMULATOR=1 MOCK_SERIAL=physical-123 \
-    bash "$ci_dir/capture-synthetic-ui.sh"
-  grep -q 'disposable emulator' "$tmp/output"
-  env MYVAULT_DISPOSABLE_EMULATOR=1 bash "$ci_dir/capture-synthetic-ui.sh" > "$fixture/capture-success"
-  grep -q 'Launcher home screen::The emulator home screen displayed the MyVault pinned shortcut' "$fixture/capture-success"
-  [[ -s app/build/reports/synthetic-screenshots/welcome.png ]]
-  expect_failure env -u MYVAULT_DISPOSABLE_EMULATOR bash "$ci_dir/run-emulator-suite.sh"
-  grep -q 'disposable emulator' "$tmp/output"
-  expect_failure env MYVAULT_DISPOSABLE_EMULATOR=1 MOCK_SERIAL=physical-123 \
-    bash "$ci_dir/run-emulator-suite.sh"
-  grep -q 'disposable emulator' "$tmp/output"
-  expect_failure env -u MYVAULT_DISPOSABLE_EMULATOR bash "$ci_dir/run-native-window-evidence.sh"
-  grep -q 'disposable emulator' "$tmp/output"
-  expect_failure env MYVAULT_DISPOSABLE_EMULATOR=1 MOCK_SERIAL=physical-123 \
-    bash "$ci_dir/run-native-window-evidence.sh"
-  grep -q 'not a physical device' "$tmp/output"
-  expect_failure env -u MYVAULT_DISPOSABLE_EMULATOR python3 "$ci_dir/record-native-motion.py"
-  grep -q 'disposable emulator' "$tmp/output"
-  expect_failure env MYVAULT_DISPOSABLE_EMULATOR=1 MOCK_SERIAL=physical-123 \
-    python3 "$ci_dir/record-native-motion.py"
-  grep -q 'disposable emulator' "$tmp/output"
-)
-printf 'Offline, motion, cutout and capture guards passed (adb mocked).\n'

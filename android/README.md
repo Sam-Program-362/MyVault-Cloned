@@ -12,7 +12,7 @@ Backups from older versions or from the web can contain external URLs, temporary
 
 ## APK workflow
 
-- **`.github/workflows/ci.yml`** runs fast checks on pushes to `main` and pull requests: project sanity checks, unit tests (`:app:testDebugUnitTest`), and a debug APK build (`:app:assembleDebug`), uploading `myvault-debug-apk` (14-day retention).
+- **`.github/workflows/ci.yml`** runs fast checks on pushes to `main` and pull requests: project sanity checks, unit tests (`:app:testDebugUnitTest`), Roborazzi JVM UI screenshots (`:app:recordRoborazziDebug`, uploading `myvault-ui-screenshots`), and a debug APK build (`:app:assembleDebug`, uploading `myvault-debug-apk` with 14-day retention).
 - **`.github/workflows/release-and-snapshots.yml`** is triggered manually via **Actions -> Release & Snapshots -> Run workflow** (choosing `debug` or `release`) or on version tags (`v*`).
 
 Debug APKs use `com.myvault.app.debug` and are signed with a runner-generated debug key. Release APKs require the four repository signing secrets below and upload `myvault-signed-apk` together with `SIGNED-APK-IDENTITY.txt`.
@@ -23,10 +23,10 @@ In the repository, open **Settings → Secrets and variables → Actions → New
 
 | Secret | Value |
 | --- | --- |
-| `ANDROID_KEYSTORE_BASE64` | The **entire keystore file** encoded as a single-line Base64 string (not a path). Base64 is not encryption; protect this value like the private key. |
-| `ANDROID_KEYSTORE_PASSWORD` | The password that opens the keystore. |
-| `ANDROID_KEY_ALIAS` | The alias of the private key entry inside the keystore. |
-| `ANDROID_KEY_PASSWORD` | The password for that private key. It can be the same as the keystore password. |
+| `KEYSTORE_BASE64` | The **entire keystore file** encoded as a single-line Base64 string (not a path). Base64 is not encryption; protect this value like the private key. |
+| `KEYSTORE_PASSWORD` | The password that opens the keystore. |
+| `KEY_ALIAS` | The alias of the private key entry inside the keystore. |
+| `KEY_PASSWORD` | The password for that private key. It can be the same as the keystore password. |
 
 `ANDROID_KEYSTORE_PATH` is created automatically on the runner and is **not** a GitHub secret. Do not put the keystore, Base64 value, passwords or alias in chat, issues, commits or workflow files. The SHA-256 certificate fingerprint included with the signed artifact is public metadata, not the private signing key.
 
@@ -38,7 +38,7 @@ For an already distributed app, use the original signing key and its actual alia
 
 To inspect an existing keystore locally, run `keytool -list -v -keystore /path/to/your-keystore` and check that the intended alias is a `PrivateKeyEntry`. This prompts for the password; do not put passwords on the command line or share the output if it contains private operational details. A keystore's own certificate alone is **not** evidence that it matches the phone: obtain and compare the phone's public certificate independently.
 
-To create the value for `ANDROID_KEYSTORE_BASE64`, run this on your own computer, replacing the path:
+To create the value for `KEYSTORE_BASE64`, run this on your own computer, replacing the path:
 
 ```sh
 python3 -c "import base64,pathlib; print(base64.b64encode(pathlib.Path('/path/to/your-keystore.p12').read_bytes()).decode())"
@@ -65,7 +65,7 @@ bash android/ci/check-apk-update.sh installed-release-base.apk myvault-release.a
 
 The first file must truly be the currently installed base APK; comparing an arbitrary downloaded artifact does not establish what is on the phone. A failed, unsigned or multi-signer check is not permission to uninstall or clear data. If the original signing key or installed identity cannot be confirmed, keep the old installation and use the backup/side-by-side migration path instead.
 
-For a trusted manual signed-release run, enter the independently verified package ID `com.myvault.app` in `release_installed_package_id`, its public certificate SHA-256 in `release_cert_sha256`, and its versionCode in `release_installed_version_code`. These are public metadata inputs, not additional secrets. If any reference field is supplied, the job requires all three and refuses upload for incompatible values. Leave all three blank to produce a signed APK without claiming update compatibility. Enter package `none` and versionCode `0` **only** after confirming that `com.myvault.app` is not installed and this is a fresh installation; in that case use the owner-selected key's public fingerprint and do not describe the APK as an update. This branch's release version is `1.0.4` / code `5`; a device already on code `5` or higher needs a higher future versionCode. The exact physical phone and original key remain the owner's responsibility to verify.
+For a trusted manual signed-release run, enter the independently verified package ID `com.myvault.app` in `release_installed_package_id`, its public certificate SHA-256 in `release_cert_sha256`, and its versionCode in `release_installed_version_code`. These are public metadata inputs, not additional secrets. If any reference field is supplied, the job requires all three and refuses upload for incompatible values. Leave all three blank to produce a signed APK without claiming update compatibility. Enter package `none` and versionCode `0` **only** after confirming that `com.myvault.app` is not installed and this is a fresh installation; in that case use the owner-selected key's public fingerprint and do not describe the APK as an update. This branch's release version is `1.1.0` / code `6`; a device already on code `6` or higher needs a higher future versionCode. The exact physical phone and original key remain the owner's responsibility to verify.
 
 ## Local builds and checks
 
@@ -82,7 +82,7 @@ With an Android emulator or device connected, also run the Room, backup and Comp
 ./gradlew --no-daemon :app:connectedDebugAndroidTest
 ```
 
-For a signed local release, set `ANDROID_KEYSTORE_PATH` to the **absolute path** of your keystore and set the three password/alias environment variables above privately, or use an ignored `android/keystore.properties` with `storeFile`, `storePassword`, `keyAlias` and `keyPassword`. Then run:
+For a signed local release, set `ANDROID_KEYSTORE_PATH` to the **absolute path** of your keystore along with `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, and `ANDROID_KEY_PASSWORD` privately, or use an ignored `android/keystore.properties` with `storeFile`, `storePassword`, `keyAlias` and `keyPassword`. Then run:
 
 ```sh
 ./gradlew --no-daemon -PrequireReleaseSigning=true :app:assembleRelease
@@ -105,7 +105,7 @@ Those helper tests use a disposable key and a mocked `apksigner`; they do not re
 A CI emulator is not a substitute for testing your actual phone and signing key. Before updating an existing installation, export a JSON backup, keep a separate copy of any original images, and verify the backup. **Do not uninstall or clear app data to resolve a signing error.** Uninstalling removes that installation's local vault.
 
 1. For an isolated trial while retaining an old debug installation, follow the locally signed `com.myvault.app.preview` backup/import instructions above. A new CI debug APK may conflict with an older `.debug` installation and cannot see the release app's data.
-2. To test preservation on a release installation, use a release APK with the same `com.myvault.app` package ID, a newer version code, and the **same signing certificate** as the installed app. This branch's release APK is version `1.0.4` (version code `5`); verify the installed version if its origin is unknown. If Android refuses the update, stop and check the signing key and version rather than uninstalling. A CI debug key or disposable release-test key is not suitable for updating a release installation.
+2. To test preservation on a release installation, use a release APK with the same `com.myvault.app` package ID, a newer version code, and the **same signing certificate** as the installed app. This branch's release APK is version `1.1.0` (version code `6`); verify the installed version if its origin is unknown. If Android refuses the update, stop and check the signing key and version rather than uninstalling. A CI debug key or disposable release-test key is not suitable for updating a release installation.
 3. Check the welcome screen and both empty and populated spaces. Switch Cards/List, expand individual rows, check the line counts, and open an entry from a row. Edit its title and Markdown, cover, tags and pin; try preview, Back, search, settings and dialogs. Let the save indicator finish. Check the system bars/cutout, launcher icon and motion on your phone.
 4. Export and verify a JSON backup; try importing a copy into an isolated test vault. Enable airplane mode and disable Wi-Fi, reopen the app, and confirm reading and editing still work.
 5. After a save finishes, force-stop the app from Android's App info screen and launch it again. Check entries, tags, appearance, images and the selected Cards/List layout. Test your phone's keyboard, gesture navigation and screen rotation as well.
