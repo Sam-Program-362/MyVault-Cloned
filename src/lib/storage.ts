@@ -53,9 +53,10 @@ export async function deleteImageAsset(asset: {
   provider: string;
 }): Promise<void> {
   if (asset.provider === "vercel-blob") {
-    if (process.env.BLOB_READ_WRITE_TOKEN?.trim()) {
-      await del(asset.url);
+    if (!process.env.BLOB_READ_WRITE_TOKEN?.trim()) {
+      throw new Error("BLOB_READ_WRITE_TOKEN is required to delete Blob assets");
     }
+    await del(asset.url);
     return;
   }
 

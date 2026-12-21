@@ -131,7 +131,7 @@ for (const vp of [
 
     await page.getByRole("button", { name: "Close editor" }).click();
     await page.getByRole("button", { name: "Settings" }).click();
-    await page.getByRole("button", { name: "Storage" }).click();
+    await page.getByRole("button", { name: "Storage", exact: true }).click();
     await expect(page.getByText("Clean up unused images").first()).toBeVisible();
     await page.screenshot({
       path: path.join(OUT_DIR, `web_${vp.name}_settings_storage_dark.png`),
@@ -161,7 +161,7 @@ for (const vp of [
     // 3. Settings -> Storage tab (Light)
     await page.getByRole("button", { name: "Close editor" }).click();
     await page.getByRole("button", { name: "Settings" }).click();
-    await page.getByRole("button", { name: "Storage" }).click();
+    await page.getByRole("button", { name: "Storage", exact: true }).click();
     await expect(page.getByText("Clean up unused images").first()).toBeVisible();
     await page.screenshot({
       path: path.join(OUT_DIR, `web_${vp.name}_settings_storage_light.png`),
