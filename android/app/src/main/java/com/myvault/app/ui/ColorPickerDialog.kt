@@ -2,6 +2,7 @@ package com.myvault.app.ui
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,7 +15,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Palette
@@ -36,18 +36,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.IntRect
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.layout.offset
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -262,6 +263,12 @@ fun ColorPickerDialog(
     )
 }
 
+/** Number of horizontal strips used to render the 2D Saturation/Value panel. */
+private const val SV_STRIPS = 24
+
+/** Number of color stops used to render the 1D Hue spectrum bar. */
+private const val HUE_STEPS = 24
+
 @Composable
 fun ColorPickerContent(
     color: String,
@@ -279,14 +286,18 @@ fun ColorPickerContent(
     var svSize by remember { mutableStateOf(IntSize.Zero) }
     var hueSize by remember { mutableStateOf(IntSize.Zero) }
 
-    val svImage = remember(hue) { buildSvImage(hue) }
-    val hueImage = remember { buildHueImage() }
+    val hueBarColors =
+        remember {
+            List(HUE_STEPS + 1) { i ->
+                Color.hsv((i.toFloat() / HUE_STEPS) * 360f, 1f, 1f)
+            }
+        }
 
     Column(
         Modifier.fillMaxWidth().padding(4.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        // 2D Saturation / Value gradient.
+        // 2D Saturation / Value gradient with a draggable crosshair thumb.
         Box(
             Modifier.fillMaxWidth()
                 .height(180.dp)
@@ -307,36 +318,12 @@ fun ColorPickerContent(
                         }
                     },
             ) {
-                drawImage(svImage, dst = IntRect(0, 0, size.width, size.height))
-            }
-            Box(
-                Modifier
-                    .align(Alignment.TopStart)
-                    .offset {
-                        IntOffset(
-                            x = ((saturation * svSize.width) - 11.dp.toPx() / 2).roundToInt(),
-                            y = (((1f - value) * svSize.height) - 11.dp.toPx() / 2).roundToInt(),
-                        )
-                    },
-            ) {
-                Surface(
-                    shape = CircleShape,
-                    color = Color.White,
-                    border = BorderStroke(2.5.dp, Color.Black.copy(alpha = 0.35f)),
-                    modifier = Modifier.size(22.dp),
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Surface(
-                            shape = CircleShape,
-                            color = parseColor(safeColor),
-                            modifier = Modifier.size(11.dp),
-                        ) { }
-                    }
-                }
+                drawSaturationValuePanel(hue)
+                drawSvCrosshair(saturation, value, safeColor)
             }
         }
 
-        // 1D Hue spectrum slider.
+        // 1D Hue spectrum slider with a draggable indicator.
         Box(
             Modifier.fillMaxWidth()
                 .heightIn(min = 48.dp)
@@ -357,24 +344,8 @@ fun ColorPickerContent(
                         }
                     },
             ) {
-                drawImage(hueImage, dst = IntRect(0, 0, size.width, size.height))
-            }
-            Box(
-                Modifier
-                    .align(Alignment.TopStart)
-                    .offset {
-                        IntOffset(
-                            x = ((hue / 360f) * hueSize.width - 9.dp.toPx() / 2).roundToInt(),
-                            y = (hueSize.height - 18.dp.toPx()) / 2,
-                        )
-                    },
-            ) {
-                Surface(
-                    shape = RoundedCornerShape(5.dp),
-                    color = Color.White,
-                    border = BorderStroke(2.dp, Color.Black.copy(alpha = 0.3f)),
-                    modifier = Modifier.size(width = 16.dp, height = 18.dp),
-                ) { }
+                drawHueBar(hueBarColors)
+                drawHueIndicator(hue)
             }
         }
 
@@ -412,25 +383,86 @@ fun ColorPickerContent(
     }
 }
 
-private fun buildSvImage(hue: Float): ImageBitmap {
-    val w = 256
-    val h = 256
-    return ImageBitmap(w, h).apply {
-        for (x in 0 until w) {
-            val sat = x / 255f
-            for (y in 0 until h) {
-                val value = 1f - (y / 255f)
-                setPixel(x, y, Color.hsv(hue, sat, value).toArgb())
-            }
-        }
+/**
+ * Draws the 2D Saturation/Value panel as horizontal strips. Each strip holds the
+ * value constant and sweeps saturation left-to-right with a `horizontalGradient`.
+ * Drawn inside a `DrawScope` (which is a `Density`), so `toPx()` is available.
+ */
+private fun DrawScope.drawSaturationValuePanel(hue: Float) {
+    val stripHeight = size.height / SV_STRIPS
+    for (row in 0 until SV_STRIPS) {
+        val value = 1f - row.toFloat() / SV_STRIPS
+        val top = row * stripHeight
+        val brush =
+            Brush.horizontalGradient(
+                colors =
+                listOf(
+                    Color.hsv(hue, 0f, value),
+                    Color.hsv(hue, 1f, value),
+                ),
+                startX = 0f,
+                endX = size.width,
+            )
+        drawRect(
+            brush,
+            topLeft = Offset(0f, top),
+            size = Size(size.width, stripHeight),
+        )
     }
 }
 
-private fun buildHueImage(): ImageBitmap {
-    val w = 256
-    return ImageBitmap(w, 1).apply {
-        for (x in 0 until w) {
-            setPixel(x, 0, Color.hsv((x / 255f) * 360f, 1f, 1f).toArgb())
-        }
-    }
+/** Draws the draggable crosshair thumb on top of the Saturation/Value panel. */
+private fun DrawScope.drawSvCrosshair(saturation: Float, value: Float, colorHex: String) {
+    val cx = saturation * size.width
+    val cy = (1f - value) * size.height
+    val radius = 11.dp.toPx()
+    drawCircle(
+        color = Color.White,
+        radius = radius,
+        center = Offset(cx, cy),
+    )
+    drawCircle(
+        color = Color.Black.copy(alpha = 0.35f),
+        radius = radius,
+        center = Offset(cx, cy),
+        style = Stroke(width = 2.5.dp.toPx()),
+    )
+    drawCircle(
+        color = parseColor(colorHex),
+        radius = radius * 0.5f,
+        center = Offset(cx, cy),
+    )
+}
+
+/** Draws the full hue spectrum as a single horizontal gradient bar. */
+private fun DrawScope.drawHueBar(colors: List<Color>) {
+    val brush =
+        Brush.horizontalGradient(
+            colors = colors,
+            startX = 0f,
+            endX = size.width,
+        )
+    drawRect(brush)
+}
+
+/** Draws the draggable indicator on top of the hue spectrum bar. */
+private fun DrawScope.drawHueIndicator(hue: Float) {
+    val ix = (hue / 360f) * size.width
+    val width = 16.dp.toPx()
+    val height = 18.dp.toPx()
+    val corner = CornerRadius(5.dp.toPx(), 5.dp.toPx())
+    val topLeft = Offset(ix - width / 2f, (size.height - height) / 2f)
+    drawRoundRect(
+        color = Color.White,
+        topLeft = topLeft,
+        size = Size(width, height),
+        cornerRadius = corner,
+    )
+    drawRoundRect(
+        color = Color.Black.copy(alpha = 0.3f),
+        topLeft = topLeft,
+        size = Size(width, height),
+        cornerRadius = corner,
+        style = Stroke(width = 2.dp.toPx()),
+    )
 }
