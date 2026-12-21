@@ -208,13 +208,19 @@ private fun TableBlockView(block: MarkdownBlock.Table, colors: MarkdownThemeColo
                             .background(if (rowIndex == 0) headerBg else Color.Transparent)
                             .padding(horizontal = 10.dp, vertical = 8.dp),
                     ) {
-                        Text(
-                            text = row.getOrElse(columnIndex) { "" },
-                            color = foreground,
-                            fontSize = 13.sp,
-                            lineHeight = 19.sp,
-                            fontWeight = if (rowIndex == 0) FontWeight.SemiBold else FontWeight.Normal,
-                            textAlign = textAlign,
+                        val cellText = row.getOrElse(columnIndex) { "" }
+                        val cellInlines = remember(cellText) { MarkdownParser.parseInlines(cellText) }
+                        RichInlineText(
+                            inlines = cellInlines,
+                            style =
+                                TextStyle(
+                                    color = foreground,
+                                    fontSize = 13.sp,
+                                    lineHeight = 19.sp,
+                                    fontWeight = if (rowIndex == 0) FontWeight.SemiBold else FontWeight.Normal,
+                                    textAlign = textAlign,
+                                ),
+                            colors = colors,
                             modifier = Modifier.fillMaxWidth(),
                         )
                     }
