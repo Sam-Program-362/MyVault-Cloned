@@ -2,7 +2,6 @@ package com.myvault.app.ui
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -12,11 +11,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -25,8 +21,6 @@ import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -65,6 +59,7 @@ internal val tagPaletteColors =
 
 @Composable
 fun TagColorChoices(selected: String, onChoose: (String) -> Unit) {
+    var pickerOpen by rememberSaveable { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         tagPaletteColors.chunked(4).forEach { rowColors ->
             Row(
@@ -73,37 +68,26 @@ fun TagColorChoices(selected: String, onChoose: (String) -> Unit) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 rowColors.forEach { hex ->
-                    val swatch = parseColor(hex)
-                    val isSelected = selected.equals(hex, ignoreCase = true)
-                    val checkColor =
-                        if (swatch.luminance() > 0.25f) Color(0xFF111111) else Color.White
-                    IconButton(
+                    ColorSwatchButton(
+                        colorHex = hex,
+                        selected = selected.equals(hex, ignoreCase = true),
                         onClick = { onChoose(hex) },
-                        modifier =
-                            Modifier.size(48.dp).semantics {
-                                contentDescription = "Tag color $hex"
-                                stateDescription = if (isSelected) "Selected" else "Not selected"
-                            },
-                    ) {
-                        Surface(
-                            shape = CircleShape,
-                            color = swatch,
-                            modifier = Modifier.size(32.dp),
-                        ) {
-                            if (isSelected) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        Icons.Default.Check,
-                                        contentDescription = null,
-                                        tint = checkColor,
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                }
-                            }
-                        }
-                    }
+                    )
                 }
             }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            CustomColorButton(onClick = { pickerOpen = true })
+        }
+        if (pickerOpen) {
+            ColorPickerDialog(
+                initialColor = selected.ifBlank { tagPaletteColors.first() },
+                onDismiss = { pickerOpen = false },
+                onPick = { picked ->
+                    pickerOpen = false
+                    onChoose(picked)
+                },
+            )
         }
     }
 }

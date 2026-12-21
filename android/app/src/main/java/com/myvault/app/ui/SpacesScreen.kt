@@ -36,7 +36,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
@@ -67,7 +66,6 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -84,6 +82,47 @@ val paletteColors =
 
 private val spaceIcons =
     listOf("📁", "📝", "💡", "🧠", "🎨", "🛠️", "📚", "🎮", "🍳", "💼", "🌱", "🔒", "🏠", "⭐")
+
+/**
+ * Counts Unicode grapheme clusters using `BreakIterator.getCharacterInstance()`,
+ * so multi-codepoint emoji (ZWJ sequences, skin-tone modifiers, variation
+ * selectors) are treated as a single unit.
+ */
+private fun countGraphemeClusters(text: String): Int {
+    val iterator = java.text.BreakIterator.getCharacterInstance()
+    iterator.setText(text)
+    var count = 0
+    while (iterator.next() != java.text.BreakIterator.DONE) count++
+    return count
+}
+
+/** True for code points that belong to an emoji (or an emoji combining sequence). */
+private fun isEmojiCodePoint(codePoint: Int): Boolean =
+    codePoint in 0x1F000..0x1FAFF ||
+        codePoint in 0x2190..0x21FF ||
+        codePoint in 0x2300..0x23FF ||
+        codePoint in 0x25A0..0x25FF ||
+        codePoint in 0x2600..0x27BF ||
+        codePoint in 0x2B00..0x2BFF ||
+        codePoint == 0x200D || // ZWJ
+        codePoint == 0x20E3 || // combining enclosing keycap
+        codePoint == 0xFE0E || // variation selector-15
+        codePoint == 0xFE0F || // variation selector-16
+        codePoint == 0x3030 ||
+        codePoint == 0x303D ||
+        codePoint == 0x3297 ||
+        codePoint == 0x3299
+
+/**
+ * True when [text] is exactly one emoji grapheme cluster: a single emoji,
+ * including ZWJ family sequences, skin-tone modifiers, and variation selectors.
+ * ASCII letters, punctuation, empty strings, and multiple emojis are rejected.
+ */
+fun isSingleGraphemeEmoji(text: String): Boolean {
+    if (text.isEmpty()) return false
+    if (countGraphemeClusters(text) != 1) return false
+    return text.codePoints().toArray().any { isEmojiCodePoint(it) }
+}
 
 /** A native equivalent of the web's always-dark, branded space selector. */
 @Composable
@@ -475,29 +514,16 @@ fun SpaceDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
-            Column(
-                Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text("Space name") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                OutlinedTextField(
-                    value = description,
-                    onValueChange = { description = it },
-                    label = { Text("Description (optional)") },
-                    modifier = Modifier.fillMaxWidth(),
-                    maxLines = 2,
-                )
-                Text("Icon", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                SpaceIconChoices(icon) { icon = it }
-                Text("Color", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                ColorChoices(color, onChoose = { color = it })
-            }
+            SpaceDialogContent(
+                name = name,
+                description = description,
+                color = color,
+                icon = icon,
+                onNameChange = { name = it },
+                onDescriptionChange = { description = it },
+                onColorChange = { color = it },
+                onIconChange = { icon = it },
+            )
         },
         confirmButton = {
             TextButton(
@@ -512,27 +538,141 @@ fun SpaceDialog(
 }
 
 @Composable
+internal fun SpaceDialogContent(
+    name: String,
+    description: String,
+    color: String,
+    icon: String,
+    onNameChange: (String) -> Unit,
+    onDescriptionChange: (String) -> Unit,
+    onColorChange: (String) -> Unit,
+    onIconChange: (String) -> Unit,
+) {
+    Column(
+        Modifier.verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        OutlinedTextField(
+            value = name,
+            onValueChange = onNameChange,
+            label = { Text("Space name") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        OutlinedTextField(
+            value = description,
+            onValueChange = onDescriptionChange,
+            label = { Text("Description (optional)") },
+            modifier = Modifier.fillMaxWidth(),
+            maxLines = 2,
+        )
+        Text("Icon", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        SpaceIconChoices(icon) { onIconChange(it) }
+        Text("Color", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        ColorChoices(color, onChoose = onColorChange)
+    }
+}
+
+@Composable
 private fun SpaceIconChoices(selected: String, onChoose: (String) -> Unit) {
-    Row(Modifier.horizontalScroll(rememberScrollState())) {
-        spaceIcons.forEach { choice ->
+    var customEmoji by rememberSaveable { mutableStateOf("") }
+    var customError by remember { mutableStateOf(false) }
+    var showCustom by rememberSaveable { mutableStateOf(false) }
+    val isCustomSelected = customEmoji.isNotEmpty() && selected == customEmoji
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.horizontalScroll(rememberScrollState())) {
+            spaceIcons.forEach { choice ->
+                IconButton(
+                    onClick = { onChoose(choice) },
+                    modifier =
+                        Modifier.size(48.dp).semantics {
+                            contentDescription = "Space icon $choice"
+                            stateDescription =
+                                if (selected == choice) "Selected" else "Not selected"
+                        },
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color =
+                            if (selected == choice)
+                                MaterialTheme.colorScheme.primary.copy(alpha = 0.24f)
+                            else Color.White.copy(alpha = 0.06f),
+                    ) {
+                        Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+                            Text(choice, fontSize = 21.sp)
+                        }
+                    }
+                }
+            }
             IconButton(
-                onClick = { onChoose(choice) },
+                onClick = { showCustom = true },
                 modifier =
                     Modifier.size(48.dp).semantics {
-                        contentDescription = "Space icon $choice"
-                        stateDescription = if (selected == choice) "Selected" else "Not selected"
+                        contentDescription = "Custom emoji"
+                        stateDescription =
+                            if (isCustomSelected) "Selected" else "Not selected"
                     },
             ) {
                 Surface(
                     shape = CircleShape,
                     color =
-                        if (selected == choice)
+                        if (isCustomSelected)
                             MaterialTheme.colorScheme.primary.copy(alpha = 0.24f)
                         else Color.White.copy(alpha = 0.06f),
                 ) {
                     Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
-                        Text(choice, fontSize = 21.sp)
+                        Icon(
+                            Icons.Default.Edit,
+                            contentDescription = null,
+                            tint = Color.White.copy(alpha = 0.7f),
+                            modifier = Modifier.size(18.dp),
+                        )
                     }
+                }
+            }
+        }
+        if (showCustom) {
+            Column(
+                Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OutlinedTextField(
+                        value = customEmoji,
+                        onValueChange = {
+                            customEmoji = it
+                            customError = false
+                        },
+                        label = { Text("Type or paste one emoji") },
+                        singleLine = true,
+                        isError = customError && customEmoji.isNotEmpty(),
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(
+                        onClick = {
+                            val candidate = customEmoji.trim()
+                            if (isSingleGraphemeEmoji(candidate)) {
+                                onChoose(candidate)
+                                showCustom = false
+                                customError = false
+                            } else {
+                                customError = true
+                            }
+                        },
+                    ) {
+                        Text("Apply")
+                    }
+                }
+                if (customError) {
+                    Text(
+                        "Use exactly one emoji.",
+                        color = MaterialTheme.colorScheme.error,
+                        fontSize = 12.sp,
+                    )
                 }
             }
         }
@@ -541,39 +681,31 @@ private fun SpaceIconChoices(selected: String, onChoose: (String) -> Unit) {
 
 @Composable
 fun ColorChoices(selected: String, onChoose: (String) -> Unit) {
-    Row(
-        Modifier.horizontalScroll(rememberScrollState()),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        paletteColors.forEach { color ->
-            IconButton(
-                onClick = { onChoose(color) },
-                modifier =
-                    Modifier.size(48.dp).semantics {
-                        contentDescription = "Color $color"
-                        stateDescription =
-                            if (selected.equals(color, true)) "Selected" else "Not selected"
-                    },
-            ) {
-                Surface(
-                    shape = CircleShape,
-                    color = parseColor(color),
-                    modifier = Modifier.size(30.dp),
-                ) {
-                    if (selected.equals(color, true)) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                Icons.Default.Check,
-                                contentDescription = null,
-                                tint =
-                                    if (parseColor(color).luminance() > 0.179f) Color(0xFF171717)
-                                    else Color.White,
-                                modifier = Modifier.size(17.dp),
-                            )
-                        }
-                    }
-                }
+    var pickerOpen by rememberSaveable { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            paletteColors.forEach { color ->
+                ColorSwatchButton(
+                    colorHex = color,
+                    selected = selected.equals(color, true),
+                    onClick = { onChoose(color) },
+                )
             }
+            CustomColorButton(onClick = { pickerOpen = true })
+        }
+        if (pickerOpen) {
+            ColorPickerDialog(
+                initialColor = selected.ifBlank { paletteColors.first() },
+                onDismiss = { pickerOpen = false },
+                onPick = { picked ->
+                    pickerOpen = false
+                    onChoose(picked)
+                },
+            )
         }
     }
 }

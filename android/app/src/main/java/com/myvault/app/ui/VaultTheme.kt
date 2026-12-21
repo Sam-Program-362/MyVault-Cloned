@@ -22,10 +22,35 @@ import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import com.myvault.app.data.AppSettings
 
-fun parseColor(value: String, fallback: Color = Color(0xFF6366F1)): Color = runCatching {
-    Color(android.graphics.Color.parseColor(value))
+/** Matches a strictly well-formed `#RRGGBB` hex color (no alpha, no shorthand). */
+internal val HEX_COLOR_REGEX = Regex("^#[0-9a-fA-F]{6}$")
+
+/**
+ * Normalizes [raw] to a strictly valid `#RRGGBB` string, or [fallback] when the
+ * input is null/blank/malformed. Central safety gate so malformed hex from user
+ * input, persisted settings, or imported JSON can never reach `Color.parseColor`.
+ */
+fun sanitizeHexColor(raw: String?, fallback: String = "#4F46E5"): String {
+    val trimmed = raw?.trim().orEmpty()
+    return if (HEX_COLOR_REGEX.matches(trimmed)) trimmed else fallback
 }
-    .getOrDefault(fallback)
+
+/**
+ * Parses [value] into a Compose [Color], never throwing. Malformed hex is routed
+ * through [sanitizeHexColor] so [android.graphics.Color.parseColor] only ever
+ * receives a well-formed `#RRGGBB` string; invalid input yields [fallback].
+ */
+fun parseColor(value: String, fallback: Color = Color(0xFF6366F1)): Color {
+    val sanitized = sanitizeHexColor(value)
+    // When the input was valid, sanitizeHexColor returns the normalized input;
+    // otherwise it returns its own fallback hex, signaling we should use [fallback].
+    return if (sanitized.equals(value.trim(), ignoreCase = true)) {
+        runCatching { Color(android.graphics.Color.parseColor(sanitized)) }
+            .getOrDefault(fallback)
+    } else {
+        fallback
+    }
+}
 
 @Composable
 fun VaultTheme(

@@ -4,6 +4,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.time.Instant
+import com.myvault.app.ui.sanitizeHexColor
 
 /**
  * DTOs mirror the exact JSON shape produced/consumed by the web app's
@@ -141,7 +142,7 @@ class ExportImportRepository(
                     name = space.name,
                     description = space.description,
                     icon = space.icon,
-                    color = space.color,
+                    color = sanitizeHexColor(space.color),
                     sortOrder = nextOrder++,
                     createdAt = space.createdAt.toEpochMillis(),
                 )
@@ -174,8 +175,8 @@ class ExportImportRepository(
                         normalizedKey = normalizedKey,
                         spaceId = mappedSpaceId,
                         scopeKey = scopeKey,
-                        color = tag.color,
-                        textColor = tag.textColor,
+                        color = sanitizeHexColor(tag.color),
+                        textColor = sanitizeHexColor(tag.textColor, "#FFFFFF"),
                         reusable = tag.reusable,
                         createdAt = tag.createdAt.toEpochMillis(),
                     ),
@@ -227,7 +228,7 @@ class ExportImportRepository(
                 settingsApplied = true
                 it.copy(
                     appName = s.appName,
-                    accent = s.accent,
+                    accent = sanitizeHexColor(s.accent),
                     mode = s.mode,
                     fontSize = s.fontSize,
                     radius = s.radius,
