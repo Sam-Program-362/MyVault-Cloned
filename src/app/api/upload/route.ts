@@ -1,15 +1,18 @@
+import crypto from "node:crypto";
 import { NextResponse } from "next/server";
-import { mkdir, writeFile } from "fs/promises";
-import path from "path";
+import { db } from "@/db";
+import { ensureMediaAssetsTable } from "@/db/ensureMediaAssets";
+import { mediaAssets } from "@/db/schema";
 import { guardApiRequest } from "@/lib/auth";
+import { detectImageType, MAX_IMAGE_BYTES } from "@/lib/imageValidation";
+import { uploadImageAsset } from "@/lib/storage";
 
-const UPLOAD_DIR = path.join(process.cwd(), "public", "uploads");
-const ALLOWED_TYPES = new Set(["image/png", "image/jpeg", "image/jpg", "image/webp", "image/gif"]);
-const MAX_SIZE = 8 * 1024 * 1024; // 8MB
+export const dynamic = "force-dynamic";
 
 export async function POST(request: Request) {
   const authError = guardApiRequest(request);
   if (authError) return authError;
+
   const formData = await request.formData();
   const file = formData.get("file");
 
@@ -17,20 +20,42 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "No file provided" }, { status: 400 });
   }
 
-  if (!ALLOWED_TYPES.has(file.type)) {
-    return NextResponse.json({ error: "Unsupported file type" }, { status: 400 });
+  if (file.size === 0) {
+    return NextResponse.json({ error: "File is empty" }, { status: 400 });
   }
 
-  if (file.size > MAX_SIZE) {
+  if (file.size > MAX_IMAGE_BYTES) {
     return NextResponse.json({ error: "File too large (max 8MB)" }, { status: 400 });
   }
 
-  await mkdir(UPLOAD_DIR, { recursive: true });
-
-  const extension = file.name.split(".").pop()?.toLowerCase() || "png";
-  const fileName = `${crypto.randomUUID()}.${extension}`;
   const buffer = Buffer.from(await file.arrayBuffer());
-  await writeFile(path.join(UPLOAD_DIR, fileName), buffer);
+  const detected = detectImageType(buffer);
+  if (!detected) {
+    return NextResponse.json(
+      { error: "Unsupported image format. Only PNG, JPEG, WebP, and GIF images are allowed." },
+      { status: 400 },
+    );
+  }
 
-  return NextResponse.json({ url: `/uploads/${fileName}` }, { status: 201 });
+  const stored = await uploadImageAsset(buffer, detected);
+
+  await ensureMediaAssetsTable();
+  await db.insert(mediaAssets).values({
+    id: crypto.randomUUID(),
+    url: stored.url,
+    pathname: stored.pathname,
+    provider: stored.provider,
+    mimeType: detected.mime,
+    sizeBytes: buffer.byteLength,
+  });
+
+  return NextResponse.json(
+    {
+      url: stored.url,
+      mimeType: detected.mime,
+      sizeBytes: buffer.byteLength,
+      provider: stored.provider,
+    },
+    { status: 201 },
+  );
 }

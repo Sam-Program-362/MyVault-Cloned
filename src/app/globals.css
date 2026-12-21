@@ -981,3 +981,21 @@ mark {
     display: none;
   }
 }
+
+@media (max-width: 767px) {
+  .editor-preview-backdrop {
+    position: absolute;
+    z-index: 2;
+    inset: 0;
+    display: block;
+    background: rgb(0 0 0 / 35%);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 240ms ease;
+  }
+
+  .editor-preview-backdrop[data-open="true"] {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}

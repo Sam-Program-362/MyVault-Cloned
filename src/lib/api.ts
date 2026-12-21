@@ -1,4 +1,4 @@
-import type { AppSettings, Entry, ExportPayload, Space, Tag } from "./types";
+import type { AppSettings, Entry, ExportPayload, Space, StorageSummary, Tag } from "./types";
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, {
@@ -59,6 +59,10 @@ export const api = {
       throw new Error(body.error || "Upload failed");
     }
     return res.json();
+  },
+  storage: {
+    get: () => request<StorageSummary>("/api/storage"),
+    cleanup: () => request<{ ok: true; deletedCount: number; reclaimedBytes: number }>("/api/storage/cleanup", { method: "POST" }),
   },
   export: () => request<ExportPayload>("/api/export"),
   import: (payload: unknown, applySettings: boolean) =>

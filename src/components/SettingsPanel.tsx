@@ -1,9 +1,10 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import {
   Check,
   Download,
+  HardDrive,
   ImagePlus,
   Loader2,
   Moon,
@@ -16,7 +17,8 @@ import {
 } from "lucide-react";
 import { useAppData } from "@/context/AppDataContext";
 import { api } from "@/lib/api";
-import type { AppSettings } from "@/lib/types";
+import { formatBytes } from "@/lib/imageValidation";
+import type { AppSettings, StorageSummary } from "@/lib/types";
 
 const ACCENTS = ["#6366f1", "#ec4899", "#f59e0b", "#10b981", "#06b6d4", "#8b5cf6", "#ef4444", "#0ea5e9"];
 const FONT_SIZES: { value: AppSettings["fontSize"]; label: string }[] = [
@@ -40,9 +42,27 @@ export default function SettingsPanel({ onClose }: { onClose: () => void }) {
   const [exporting, setExporting] = useState(false);
   const [importing, setImporting] = useState(false);
   const [importSummary, setImportSummary] = useState<string | null>(null);
-  const [tab, setTab] = useState<"theme" | "tags" | "data">("theme");
+  const [tab, setTab] = useState<"theme" | "tags" | "data" | "storage">("theme");
+  const [storage, setStorage] = useState<StorageSummary | null>(null);
+  const [loadingStorage, setLoadingStorage] = useState(false);
+  const [cleaningStorage, setCleaningStorage] = useState(false);
+  const [cleanupNotice, setCleanupNotice] = useState<string | null>(null);
   const wallpaperInputRef = useRef<HTMLInputElement>(null);
   const importInputRef = useRef<HTMLInputElement>(null);
+
+  const loadStorage = useCallback(async () => {
+    setLoadingStorage(true);
+    try {
+      const data = await api.storage.get();
+      setStorage(data);
+    } catch {
+      // Ignore transient errors when opening the storage tab.
+    } finally {
+      setLoadingStorage(false);
+    }
+  }, []);
+
+
 
   if (!settings) return null;
 
@@ -98,9 +118,28 @@ export default function SettingsPanel({ onClose }: { onClose: () => void }) {
   const reusableTags = tags.filter((t) => t.reusable);
   const oneOffTags = tags.filter((t) => !t.reusable);
 
+  const handleCleanupStorage = async () => {
+    if (cleaningStorage) return;
+    setCleaningStorage(true);
+    setCleanupNotice(null);
+    try {
+      const res = await api.storage.cleanup();
+      setCleanupNotice(
+        res.deletedCount > 0
+          ? `Removed ${res.deletedCount} unused image${res.deletedCount === 1 ? "" : "s"} (${formatBytes(res.reclaimedBytes)} reclaimed).`
+          : "No unused images to clean up.",
+      );
+      await loadStorage();
+    } catch (err) {
+      alert(err instanceof Error ? err.message : "Cleanup failed.");
+    } finally {
+      setCleaningStorage(false);
+    }
+  };
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-      <div className="pop-in ui-radius flex max-h-[85vh] w-full max-w-xl flex-col overflow-hidden bg-white shadow-2xl dark:bg-neutral-900">
+      <div className="pop-in ui-radius flex max-h-[85vh] w-full max-w-xl min-w-0 flex-col overflow-hidden bg-white shadow-2xl dark:bg-neutral-900">
         <div className="flex items-center justify-between border-b border-black/10 px-5 py-4 dark:border-white/10">
           <h2 className="text-lg font-bold text-neutral-900 dark:text-white">Settings</h2>
           <button onClick={onClose} aria-label="Close settings" className="rounded-lg p-1.5 text-neutral-400 hover:bg-black/5 dark:hover:bg-white/10">
@@ -108,16 +147,20 @@ export default function SettingsPanel({ onClose }: { onClose: () => void }) {
           </button>
         </div>
 
-        <div className="flex gap-1 border-b border-black/10 px-5 pt-3 dark:border-white/10">
+        <div className="flex gap-1 overflow-x-auto border-b border-black/10 px-4 pt-3 sm:px-5 dark:border-white/10">
           {[
             { id: "theme" as const, label: "Appearance", icon: Palette },
             { id: "tags" as const, label: "Tags", icon: Tags },
             { id: "data" as const, label: "Import / Export", icon: Download },
+            { id: "storage" as const, label: "Storage", icon: HardDrive },
           ].map(({ id, label, icon: Icon }) => (
             <button
               key={id}
-              onClick={() => setTab(id)}
-              className={`flex items-center gap-1.5 rounded-t-lg px-3 py-2 text-sm font-medium ${
+              onClick={() => {
+                setTab(id);
+                if (id === "storage") void loadStorage();
+              }}
+              className={`flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-t-lg px-2.5 py-2 text-xs font-medium sm:px-3 sm:text-sm ${
                 tab === id
                   ? "accent-text border-b-2"
                   : "text-neutral-400 hover:text-neutral-600 dark:hover:text-neutral-200"
@@ -420,6 +463,81 @@ export default function SettingsPanel({ onClose }: { onClose: () => void }) {
                   <p className="mt-2 text-xs font-medium text-emerald-500">{importSummary}</p>
                 )}
               </div>
+            </div>
+          )}
+
+          {tab === "storage" && (
+            <div className="flex flex-col gap-5">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <h3 className="text-sm font-semibold text-neutral-900 dark:text-white">Media storage</h3>
+                  <p className="mt-0.5 text-xs text-neutral-500 dark:text-neutral-400">
+                    Tracks uploaded covers, inline note images, and wallpapers.
+                  </p>
+                </div>
+                {storage && (
+                  <span className="shrink-0 whitespace-nowrap rounded-full border border-black/10 px-2.5 py-1 text-[11px] font-semibold text-neutral-600 dark:border-white/15 dark:text-neutral-300">
+                    {storage.provider === "vercel-blob" ? "Vercel Blob" : "Local Disk"}
+                  </span>
+                )}
+              </div>
+
+              {loadingStorage && !storage ? (
+                <div className="flex items-center justify-center py-10 text-neutral-400">
+                  <Loader2 size={20} className="animate-spin" />
+                </div>
+              ) : (
+                <>
+                  <div className="grid grid-cols-3 gap-2 sm:gap-3">
+                    <div className="ui-radius min-w-0 border border-black/10 bg-neutral-50 p-2.5 sm:p-3.5 dark:border-white/10 dark:bg-white/5">
+                      <p className="text-[11px] font-semibold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">Total</p>
+                      <p className="mt-1.5 whitespace-nowrap text-sm font-bold text-neutral-900 sm:text-lg dark:text-white">
+                        {formatBytes(storage?.totalBytes ?? 0)}
+                      </p>
+                      <p className="mt-0.5 text-xs text-neutral-500 dark:text-neutral-400">
+                        {storage?.totalCount ?? 0} file{(storage?.totalCount ?? 0) === 1 ? "" : "s"}
+                      </p>
+                    </div>
+                    <div className="ui-radius min-w-0 border border-black/10 bg-neutral-50 p-2.5 sm:p-3.5 dark:border-white/10 dark:bg-white/5">
+                      <p className="text-[11px] font-semibold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">In use</p>
+                      <p className="mt-1.5 whitespace-nowrap text-sm font-bold text-neutral-900 sm:text-lg dark:text-white">
+                        {formatBytes(storage?.inUseBytes ?? 0)}
+                      </p>
+                      <p className="mt-0.5 text-xs text-neutral-500 dark:text-neutral-400">
+                        {storage?.inUseCount ?? 0} file{(storage?.inUseCount ?? 0) === 1 ? "" : "s"}
+                      </p>
+                    </div>
+                    <div className="ui-radius min-w-0 border border-black/10 bg-neutral-50 p-2.5 sm:p-3.5 dark:border-white/10 dark:bg-white/5">
+                      <p className="text-[11px] font-semibold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">Unused</p>
+                      <p className="mt-1.5 whitespace-nowrap text-sm font-bold text-neutral-900 sm:text-lg dark:text-white">
+                        {formatBytes(storage?.unusedBytes ?? 0)}
+                      </p>
+                      <p className="mt-0.5 text-xs text-neutral-500 dark:text-neutral-400">
+                        {storage?.unusedCount ?? 0} file{(storage?.unusedCount ?? 0) === 1 ? "" : "s"}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="ui-radius border border-black/10 p-4 dark:border-white/10">
+                    <h4 className="text-sm font-semibold text-neutral-900 dark:text-white">Clean up unused images</h4>
+                    <p className="mt-1 text-xs text-neutral-500 dark:text-neutral-400">
+                      Deletes uploaded images that are no longer referenced by any entry cover, inline Markdown block, or wallpaper.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => void handleCleanupStorage()}
+                      disabled={cleaningStorage || (storage?.unusedCount ?? 0) === 0}
+                      className="ui-radius mt-3 flex items-center gap-2 bg-[#4F46E5] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#4338CA] disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      {cleaningStorage ? <Loader2 size={14} className="animate-spin" /> : <Trash2 size={14} />}
+                      Clean up unused images
+                    </button>
+                    {cleanupNotice && (
+                      <p className="mt-2 text-xs font-medium text-emerald-500" role="status">{cleanupNotice}</p>
+                    )}
+                  </div>
+                </>
+              )}
             </div>
           )}
         </div>

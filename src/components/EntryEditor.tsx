@@ -51,6 +51,7 @@ export default function EntryEditor({ entryId, onClose, onSaved, onDeleted }: Pr
   const [saveState, setSaveState] = useState<SaveState>("saved");
   const [closing, setClosing] = useState(false);
   const [uploadingCover, setUploadingCover] = useState(false);
+  const [uploadingInline, setUploadingInline] = useState(false);
   const [importingFile, setImportingFile] = useState(false);
   const [creatingTag, setCreatingTag] = useState(false);
 
@@ -65,6 +66,7 @@ export default function EntryEditor({ entryId, onClose, onSaved, onDeleted }: Pr
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const highlightRef = useRef<HTMLDivElement>(null);
   const coverInputRef = useRef<HTMLInputElement>(null);
+  const inlineImageInputRef = useRef<HTMLInputElement>(null);
   const importInputRef = useRef<HTMLInputElement>(null);
   const previewButtonRef = useRef<HTMLButtonElement>(null);
   const previewCloseRef = useRef<HTMLButtonElement>(null);
@@ -168,7 +170,7 @@ export default function EntryEditor({ entryId, onClose, onSaved, onDeleted }: Pr
   };
 
   const handleClose = async () => {
-    if (closing || uploadingCover || importingFile || creatingTag) return;
+    if (closing || uploadingCover || uploadingInline || importingFile || creatingTag) return;
     setClosing(true);
     if (saveTimer.current) {
       clearTimeout(saveTimer.current);
@@ -228,8 +230,37 @@ export default function EntryEditor({ entryId, onClose, onSaved, onDeleted }: Pr
     void persist({ coverImage: null }).catch(() => undefined);
   };
 
+  const handleInlineImageUpload = async (file: File) => {
+    setUploadingInline(true);
+    try {
+      const { url } = await api.upload(file);
+      const alt = file.name.replace(/\.[^.]+$/, "").replace(/[\[\]]/g, "").trim() || "image";
+      const snippet = `![${alt}](${url})`;
+      const el = textareaRef.current;
+      if (el) {
+        const start = el.selectionStart ?? content.length;
+        const end = el.selectionEnd ?? content.length;
+        const prefix = start > 0 && content[start - 1] !== "\n" ? "\n" : "";
+        const suffix = end < content.length && content[end] !== "\n" ? "\n" : "";
+        const next = content.slice(0, start) + prefix + snippet + suffix + content.slice(end);
+        updateContent(next);
+        requestAnimationFrame(() => {
+          const cursor = start + prefix.length + snippet.length;
+          el.focus();
+          el.setSelectionRange(cursor, cursor);
+        });
+      } else {
+        updateContent(content ? `${content}\n\n${snippet}` : snippet);
+      }
+    } catch (err) {
+      alert(err instanceof Error ? err.message : "Image upload failed");
+    } finally {
+      setUploadingInline(false);
+    }
+  };
+
   const handleDelete = async () => {
-    if (closing || uploadingCover || importingFile || creatingTag) return;
+    if (closing || uploadingCover || uploadingInline || importingFile || creatingTag) return;
     if (!confirm("Delete this entry permanently?")) return;
     setClosing(true);
     if (saveTimer.current) clearTimeout(saveTimer.current);
@@ -375,7 +406,7 @@ export default function EntryEditor({ entryId, onClose, onSaved, onDeleted }: Pr
     setPreviewOpen(false);
     previewButtonRef.current?.focus();
   };
-  const processing = uploadingCover || importingFile || creatingTag;
+  const processing = uploadingCover || uploadingInline || importingFile || creatingTag;
   const displayedSaveState = processing && saveState !== "error" ? "saving" : saveState;
 
   return (
@@ -405,6 +436,9 @@ export default function EntryEditor({ entryId, onClose, onSaved, onDeleted }: Pr
               <Eye size={17} />
             </button>
           </div>
+          <button type="button" onClick={() => inlineImageInputRef.current?.click()} disabled={uploadingInline} className="editor-icon-button" aria-label="Insert image" title="Insert image">
+            {uploadingInline ? <Loader2 size={17} className="animate-spin" /> : <ImagePlus size={17} />}
+          </button>
           <button type="button" onClick={() => importInputRef.current?.click()} disabled={importingFile} className="editor-icon-button" aria-label="Import text or Markdown file" title="Import .txt / .md file">
             <FileUp size={17} />
           </button>
@@ -448,6 +482,10 @@ export default function EntryEditor({ entryId, onClose, onSaved, onDeleted }: Pr
         )}
         <input ref={coverInputRef} type="file" accept="image/*" className="hidden" onChange={(event) => {
           if (event.target.files?.[0]) void handleCoverUpload(event.target.files[0]);
+          event.target.value = "";
+        }} />
+        <input ref={inlineImageInputRef} type="file" accept="image/png,image/jpeg,image/webp,image/gif" className="hidden" onChange={(event) => {
+          if (event.target.files?.[0]) void handleInlineImageUpload(event.target.files[0]);
           event.target.value = "";
         }} />
         <input ref={importInputRef} type="file" accept=".txt,.md,.markdown,text/plain,text/markdown" className="hidden" onChange={(event) => {

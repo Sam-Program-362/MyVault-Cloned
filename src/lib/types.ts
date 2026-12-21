@@ -56,3 +56,13 @@ export interface ExportPayload {
   tags: Tag[];
   entries: Entry[];
 }
+
+export interface StorageSummary {
+  provider: "vercel-blob" | "local";
+  totalBytes: number;
+  inUseBytes: number;
+  unusedBytes: number;
+  totalCount: number;
+  inUseCount: number;
+  unusedCount: number;
+}

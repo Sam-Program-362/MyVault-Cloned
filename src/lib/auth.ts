@@ -75,7 +75,11 @@ export function readCookie(request: Request, name: string): string | null {
     if (eq === -1) continue;
     const key = part.slice(0, eq).trim();
     if (key === name) {
-      return decodeURIComponent(part.slice(eq + 1).trim());
+      try {
+        return decodeURIComponent(part.slice(eq + 1).trim());
+      } catch {
+        return null;
+      }
     }
   }
   return null;
