@@ -8,7 +8,7 @@ class ColorSanitizeTest {
     @Test
     fun validHexIsReturnedNormalized() {
         assertEquals("#4F46E5", sanitizeHexColor("#4F46E5"))
-        assertEquals("#4f46e5", sanitizeHexColor("#4f46e5"))
+        assertEquals("#4F46E5", sanitizeHexColor("#4f46e5"))
         assertEquals("#000000", sanitizeHexColor("#000000"))
         assertEquals("#FFFFFF", sanitizeHexColor("#FFFFFF"))
         assertEquals("#6366F1", sanitizeHexColor("#6366F1"))

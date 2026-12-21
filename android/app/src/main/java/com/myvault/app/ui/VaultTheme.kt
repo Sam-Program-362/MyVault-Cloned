@@ -32,7 +32,7 @@ internal val HEX_COLOR_REGEX = Regex("^#[0-9a-fA-F]{6}$")
  */
 fun sanitizeHexColor(raw: String?, fallback: String = "#4F46E5"): String {
     val trimmed = raw?.trim().orEmpty()
-    return if (HEX_COLOR_REGEX.matches(trimmed)) trimmed else fallback
+    return if (HEX_COLOR_REGEX.matches(trimmed)) trimmed.uppercase() else fallback
 }
 
 /**

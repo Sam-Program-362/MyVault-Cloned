@@ -84,17 +84,51 @@ private val spaceIcons =
     listOf("📁", "📝", "💡", "🧠", "🎨", "🛠️", "📚", "🎮", "🍳", "💼", "🌱", "🔒", "🏠", "⭐")
 
 /**
- * Counts Unicode grapheme clusters using `BreakIterator.getCharacterInstance()`,
- * so multi-codepoint emoji (ZWJ sequences, skin-tone modifiers, variation
- * selectors) are treated as a single unit.
+ * Counts Unicode grapheme clusters so multi-codepoint emoji (ZWJ sequences,
+ * skin-tone modifiers, variation selectors) are treated as a single unit.
+ *
+ * This is a code-point based implementation rather than
+ * `BreakIterator.getCharacterInstance()`, because the JDK 17 JVM (used by the
+ * unit tests) splits ZWJ/skin-tone/variation-selector sequences into multiple
+ * clusters, while Android's ICU groups them. Walking code points with the
+ * emoji-aware continuation rules below gives identical, correct results on
+ * both JDK 17 and Android.
  */
 private fun countGraphemeClusters(text: String): Int {
-    val iterator = java.text.BreakIterator.getCharacterInstance()
-    iterator.setText(text)
+    val codePoints = text.codePoints().toArray()
+    if (codePoints.isEmpty()) return 0
     var count = 0
-    while (iterator.next() != java.text.BreakIterator.DONE) count++
+    var i = 0
+    while (i < codePoints.size) {
+        count++
+        // Consume continuation code points that glue onto the current cluster.
+        while (i < codePoints.size) {
+            val cp = codePoints[i]
+            if (cp == 0x200D) {
+                // ZWJ: the following base character stays in the same cluster.
+                i++
+                if (i < codePoints.size) i++
+                continue
+            }
+            if (isGraphemeContinuation(cp)) {
+                i++
+                continue
+            }
+            break
+        }
+    }
     return count
 }
+
+/** True for code points that continue (rather than start) a grapheme cluster. */
+private fun isGraphemeContinuation(codePoint: Int): Boolean =
+    codePoint == 0xFE0E || // variation selector-15
+        codePoint == 0xFE0F || // variation selector-16
+        codePoint == 0x20E3 || // combining enclosing keycap
+        codePoint in 0x1F3FB..0x1F3FF || // skin tone modifiers
+        Character.getType(codePoint) == Character.NON_SPACING_MARK ||
+        Character.getType(codePoint) == Character.COMBINING_SPACING_MARK ||
+        Character.getType(codePoint) == Character.ENCLOSING_MARK
 
 /** True for code points that belong to an emoji (or an emoji combining sequence). */
 private fun isEmojiCodePoint(codePoint: Int): Boolean =

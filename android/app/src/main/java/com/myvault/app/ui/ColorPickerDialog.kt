@@ -263,9 +263,6 @@ fun ColorPickerDialog(
     )
 }
 
-/** Number of horizontal strips used to render the 2D Saturation/Value panel. */
-private const val SV_STRIPS = 24
-
 /** Number of color stops used to render the 1D Hue spectrum bar. */
 private const val HUE_STEPS = 24
 
@@ -384,31 +381,29 @@ fun ColorPickerContent(
 }
 
 /**
- * Draws the 2D Saturation/Value panel as horizontal strips. Each strip holds the
- * value constant and sweeps saturation left-to-right with a `horizontalGradient`.
+ * Draws the 2D Saturation/Value panel as two smooth, overlapping full-panel
+ * gradient rects (no stepped strips, so there is no visible banding):
+ *  - Base layer: a horizontal saturation sweep from white (no saturation) to the
+ *    pure hue color (full saturation, full value).
+ *  - Overlay: a vertical value sweep from transparent (top, full value) to black
+ *    (bottom, zero value), which darkens the layer below toward the bottom.
  * Drawn inside a `DrawScope` (which is a `Density`), so `toPx()` is available.
  */
 private fun DrawScope.drawSaturationValuePanel(hue: Float) {
-    val stripHeight = size.height / SV_STRIPS
-    for (row in 0 until SV_STRIPS) {
-        val value = 1f - row.toFloat() / SV_STRIPS
-        val top = row * stripHeight
-        val brush =
-            Brush.horizontalGradient(
-                colors =
-                listOf(
-                    Color.hsv(hue, 0f, value),
-                    Color.hsv(hue, 1f, value),
-                ),
-                startX = 0f,
-                endX = size.width,
-            )
-        drawRect(
-            brush,
-            topLeft = Offset(0f, top),
-            size = Size(size.width, stripHeight),
-        )
-    }
+    drawRect(
+        Brush.horizontalGradient(
+            colors = listOf(Color.White, Color.hsv(hue, 1f, 1f)),
+            startX = 0f,
+            endX = size.width,
+        ),
+    )
+    drawRect(
+        Brush.verticalGradient(
+            colors = listOf(Color.Transparent, Color.Black),
+            startY = 0f,
+            endY = size.height,
+        ),
+    )
 }
 
 /** Draws the draggable crosshair thumb on top of the Saturation/Value panel. */
