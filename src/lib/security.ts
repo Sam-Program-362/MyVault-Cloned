@@ -47,27 +47,58 @@ export function sanitizeHexColor(raw: string | null | undefined, fallback = "#4F
 
 const MUTATING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
+function getConfiguredAllowedHosts(): Set<string> {
+  const hosts = new Set<string>();
+  for (const envUrl of [process.env.APP_ORIGIN, process.env.NEXT_PUBLIC_APP_URL]) {
+    if (!envUrl?.trim()) continue;
+    try {
+      const parsed = new URL(envUrl.trim());
+      if (parsed.host) hosts.add(parsed.host.toLowerCase());
+    } catch {
+      // Ignore malformed env value
+    }
+  }
+  return hosts;
+}
+
 /**
- * Validates Origin/Referer against the request Host for mutating HTTP methods (CSRF defense-in-depth).
- * Allows requests with neither Origin nor Referer (e.g. same-origin curl/health checks).
+ * Validates Origin/Referer and Sec-Fetch-Site against the canonical host (CSRF defense-in-depth).
+ * Does not blindly trust spoofable x-forwarded-host headers.
  */
 export function validateCsrfOrigin(request: Request): { ok: true } | { ok: false; reason: string } {
   const method = request.method.toUpperCase();
   if (!MUTATING_METHODS.has(method)) return { ok: true };
 
+  const secFetchSite = request.headers.get("sec-fetch-site")?.toLowerCase().trim();
+  if (secFetchSite === "cross-site") {
+    return { ok: false, reason: "Cross-site request rejected" };
+  }
+
   const origin = request.headers.get("origin");
   const referer = request.headers.get("referer");
-  const host = request.headers.get("x-forwarded-host") ?? request.headers.get("host");
 
+  // Allow non-browser callers lacking Origin, Referer, and cross-site Sec-Fetch-Site.
   if (!origin && !referer) return { ok: true };
-  if (!host) return { ok: false, reason: "Missing Host header" };
 
-  const allowedHosts = new Set([host.toLowerCase()]);
+  const configuredHosts = getConfiguredAllowedHosts();
+  const hostHeader = request.headers.get("host")?.trim().toLowerCase() ?? "";
+  const forwardedHost = request.headers.get("x-forwarded-host")?.split(",")[0]?.trim().toLowerCase() ?? "";
+
+  const allowedHosts = new Set<string>(configuredHosts);
+  if (hostHeader) allowedHosts.add(hostHeader);
+  if (forwardedHost && (!hostHeader || forwardedHost === hostHeader || configuredHosts.has(forwardedHost))) {
+    allowedHosts.add(forwardedHost);
+  }
+
+  if (allowedHosts.size === 0) {
+    return { ok: false, reason: "Missing Host header" };
+  }
+
   const candidate = origin ?? referer ?? "";
 
   try {
     const parsed = new URL(candidate);
-    if (parsed.host.toLowerCase() === host.toLowerCase() || allowedHosts.has(parsed.host.toLowerCase())) {
+    if (allowedHosts.has(parsed.host.toLowerCase())) {
       return { ok: true };
     }
     return { ok: false, reason: "Cross-origin request rejected" };

@@ -19,6 +19,7 @@ import {
 import { useAppData } from "@/context/AppDataContext";
 import { api } from "@/lib/api";
 import { accessibleSpaceChipColors, accessibleTagChipColors } from "@/lib/colorContrast";
+import { sanitizeSafeUrl } from "@/lib/security";
 import { visibleTagsForSpace } from "@/lib/tagIdentity";
 import type { Entry } from "@/lib/types";
 import Wallpaper from "@/components/Wallpaper";
@@ -409,18 +410,21 @@ export default function AppShell() {
                       onClick={() => setSelectedEntryId(entry.id)}
                       className="ui-radius group flex flex-col overflow-hidden border border-black/10 bg-[#FFFFFF] text-left shadow-sm transition hover:-translate-y-0.5 hover:shadow-md dark:border-white/10 dark:bg-[#202020]"
                     >
-                      {entry.coverImage ? (
-                        <div
-                          className="h-32 w-full bg-cover bg-center"
-                          style={{ backgroundImage: `url(${entry.coverImage})` }}
-                        />
-                      ) : (
+                      {(() => {
+                        const safeCover = sanitizeSafeUrl(entry.coverImage, { allowDataImage: true });
+                        return safeCover ? (
+                          <div
+                            className="h-32 w-full bg-cover bg-center"
+                            style={{ backgroundImage: `url("${safeCover.replace(/"/g, "%22")}")` }}
+                          />
+                        ) : (
                         <div
                           className="h-1 w-full shrink-0"
                           style={{ background: accentBarColor }}
                           aria-hidden="true"
                         />
-                      )}
+                        );
+                      })()}
                       <div className="flex flex-1 flex-col gap-1.5 p-4">
                         <div className="flex items-start justify-between gap-2">
                           <h3 className="line-clamp-1 font-semibold text-[#292825] dark:text-[#EAE9E4]">

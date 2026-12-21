@@ -1,4 +1,13 @@
-import { buildSessionCookieHeader, createSessionToken, isVaultLockEnabled, verifyPasscode } from "@/lib/auth";
+import {
+  buildSessionCookieHeader,
+  checkLoginRateLimit,
+  clearLoginFailures,
+  createSessionToken,
+  getClientIp,
+  isVaultLockEnabled,
+  recordLoginFailure,
+  verifyPasscodeAsync,
+} from "@/lib/auth";
 import { validateCsrfOrigin } from "@/lib/security";
 
 export const dynamic = "force-dynamic";
@@ -13,6 +22,21 @@ export async function POST(request: Request) {
     return Response.json({ ok: true, lockEnabled: false });
   }
 
+  const clientIp = getClientIp(request);
+  const rate = checkLoginRateLimit(clientIp);
+  if (!rate.allowed) {
+    return Response.json(
+      { error: "Too many unlock attempts. Please wait and try again." },
+      {
+        status: 429,
+        headers: {
+          "Retry-After": String(rate.retryAfterSeconds),
+          "Cache-Control": "no-store",
+        },
+      },
+    );
+  }
+
   let body: { passcode?: unknown };
   try {
     body = (await request.json()) as { passcode?: unknown };
@@ -21,10 +45,19 @@ export async function POST(request: Request) {
   }
 
   const passcode = typeof body.passcode === "string" ? body.passcode : "";
-  if (!verifyPasscode(passcode)) {
-    return Response.json({ error: "Incorrect passcode" }, { status: 401 });
+  const valid = await verifyPasscodeAsync(passcode);
+  if (!valid) {
+    recordLoginFailure(clientIp);
+    return Response.json(
+      { error: "Incorrect passcode" },
+      {
+        status: 401,
+        headers: { "Cache-Control": "no-store" },
+      },
+    );
   }
 
+  clearLoginFailures(clientIp);
   const token = createSessionToken();
   return Response.json(
     { ok: true, lockEnabled: true },

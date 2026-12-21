@@ -96,13 +96,30 @@ class MediaFiles(private val context: Context) {
             if (reference.isNullOrBlank() || reference.startsWith("data:", ignoreCase = true))
                 return@withContext reference
             val uri = Uri.parse(reference)
+            val canonicalRoot = imageDir.canonicalFile.path
             val localUri =
                 when (uri.scheme?.lowercase()) {
-                    "content",
-                    "file" -> uri
-                    null ->
-                        if (reference.startsWith("/") && File(reference).isFile) Uri.fromFile(File(reference))
-                        else null
+                    "content" -> uri
+                    "file" -> {
+                        val file = uri.path?.let(::File)?.canonicalFile
+                        if (file != null && file.path.startsWith(canonicalRoot + File.separator) && file.isFile) {
+                            Uri.fromFile(file)
+                        } else {
+                            null
+                        }
+                    }
+                    null -> {
+                        if (reference.startsWith("/")) {
+                            val file = File(reference).canonicalFile
+                            if (file.path.startsWith(canonicalRoot + File.separator) && file.isFile) {
+                                Uri.fromFile(file)
+                            } else {
+                                null
+                            }
+                        } else {
+                            null
+                        }
+                    }
                     else -> null
                 } ?: return@withContext reference
             val input =
@@ -111,6 +128,9 @@ class MediaFiles(private val context: Context) {
             val bytes = input.use { readLimited(it) }
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+                error("A saved image is corrupted or unsupported. Re-select it before exporting.")
+            }
             val mime =
                 bounds.outMimeType
                     ?: context.contentResolver.getType(localUri)
@@ -118,7 +138,10 @@ class MediaFiles(private val context: Context) {
                         .getMimeTypeFromExtension(
                             localUri.lastPathSegment?.substringAfterLast('.', "")?.lowercase()
                         )
-                    ?: "image/jpeg"
+                    ?: error("A saved image has an unsupported format. Re-select it before exporting.")
+            if (!mime.startsWith("image/")) {
+                error("A saved image has an unsupported format. Re-select it before exporting.")
+            }
             "data:$mime;base64,${Base64.encodeToString(bytes, Base64.NO_WRAP)}"
         }
 

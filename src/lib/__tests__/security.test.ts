@@ -1,6 +1,17 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { sanitizeHexColor, sanitizeSafeUrl, validateCsrfOrigin } from "../security";
-import { createSessionToken, isRequestAuthenticated, isVaultLockEnabled, verifyPasscode, verifySessionToken } from "../auth";
+import {
+  checkLoginRateLimit,
+  createSessionToken,
+  isRequestAuthenticated,
+  isVaultLockEnabled,
+  recordLoginFailure,
+  resetLoginRateLimits,
+  clearLoginFailures,
+  verifyPasscode,
+  verifyPasscodeAsync,
+  verifySessionToken,
+} from "../auth";
 
 describe("sanitizeSafeUrl", () => {
   it("allows http, https, mailto, relative paths, and anchors", () => {
@@ -37,6 +48,13 @@ describe("sanitizeHexColor", () => {
 });
 
 describe("validateCsrfOrigin", () => {
+  const originalAppOrigin = process.env.APP_ORIGIN;
+
+  afterEach(() => {
+    if (originalAppOrigin === undefined) delete process.env.APP_ORIGIN;
+    else process.env.APP_ORIGIN = originalAppOrigin;
+  });
+
   it("allows safe GET requests regardless of Origin", () => {
     const req = new Request("https://vault.example.com/api/entries", {
       method: "GET",
@@ -60,6 +78,35 @@ describe("validateCsrfOrigin", () => {
     });
     expect(validateCsrfOrigin(req).ok).toBe(false);
   });
+
+  it("rejects Sec-Fetch-Site: cross-site even without Origin", () => {
+    const req = new Request("https://vault.example.com/api/entries", {
+      method: "POST",
+      headers: { "sec-fetch-site": "cross-site", host: "vault.example.com" },
+    });
+    expect(validateCsrfOrigin(req).ok).toBe(false);
+  });
+
+  it("ignores spoofed x-forwarded-host when Host header is present", () => {
+    const req = new Request("https://vault.example.com/api/entries", {
+      method: "POST",
+      headers: {
+        origin: "https://evil.example.com",
+        host: "vault.example.com",
+        "x-forwarded-host": "evil.example.com",
+      },
+    });
+    expect(validateCsrfOrigin(req).ok).toBe(false);
+  });
+
+  it("accepts origin matching configured APP_ORIGIN", () => {
+    process.env.APP_ORIGIN = "https://myvault.custom.app";
+    const req = new Request("https://internal.local/api/entries", {
+      method: "POST",
+      headers: { origin: "https://myvault.custom.app", host: "internal.local" },
+    });
+    expect(validateCsrfOrigin(req)).toEqual({ ok: true });
+  });
 });
 
 describe("Vault Passcode Lock & Session Tokens", () => {
@@ -67,6 +114,7 @@ describe("Vault Passcode Lock & Session Tokens", () => {
   const originalSecret = process.env.VAULT_SESSION_SECRET;
 
   afterEach(() => {
+    resetLoginRateLimits();
     if (originalPasscode === undefined) delete process.env.VAULT_PASSCODE;
     else process.env.VAULT_PASSCODE = originalPasscode;
     if (originalSecret === undefined) delete process.env.VAULT_SESSION_SECRET;
@@ -80,13 +128,15 @@ describe("Vault Passcode Lock & Session Tokens", () => {
     expect(isRequestAuthenticated(req)).toBe(true);
   });
 
-  it("verifies passcode and signed session tokens when VAULT_PASSCODE is set", () => {
+  it("verifies passcode (sync and async) and signed session tokens when VAULT_PASSCODE is set", async () => {
     process.env.VAULT_PASSCODE = "super-secret-pass-42";
     process.env.VAULT_SESSION_SECRET = "0123456789abcdef0123456789abcdef";
 
     expect(isVaultLockEnabled()).toBe(true);
     expect(verifyPasscode("super-secret-pass-42")).toBe(true);
     expect(verifyPasscode("wrong-pass")).toBe(false);
+    expect(await verifyPasscodeAsync("super-secret-pass-42")).toBe(true);
+    expect(await verifyPasscodeAsync("wrong-pass")).toBe(false);
 
     const now = Date.now();
     const token = createSessionToken(now, 60);
@@ -101,5 +151,24 @@ describe("Vault Passcode Lock & Session Tokens", () => {
       headers: { cookie: `myvault_session=${encodeURIComponent(token)}` },
     });
     expect(isRequestAuthenticated(authReq)).toBe(true);
+  });
+
+  it("enforces sliding-window rate limiting on login attempts", () => {
+    const base = 1_700_000_000_000;
+    const ip = "203.0.113.10";
+    for (let i = 0; i < 8; i++) {
+      expect(checkLoginRateLimit(ip, base + i * 1000).allowed).toBe(true);
+      recordLoginFailure(ip, base + i * 1000);
+    }
+    const blocked = checkLoginRateLimit(ip, base + 9000);
+    expect(blocked.allowed).toBe(false);
+    expect(blocked.retryAfterSeconds).toBeGreaterThan(0);
+
+    // After window passes, attempts are allowed again
+    expect(checkLoginRateLimit(ip, base + 61_000).allowed).toBe(true);
+
+    // Explicit clear resets failures
+    clearLoginFailures(ip);
+    expect(checkLoginRateLimit(ip, base + 10_000).allowed).toBe(true);
   });
 });
