@@ -101,6 +101,12 @@ private fun countGraphemeClusters(text: String): Int {
     var i = 0
     while (i < codePoints.size) {
         count++
+        val base = codePoints[i]
+        i++
+        // Pair of regional indicators forms one flag grapheme cluster.
+        if (base in 0x1F1E6..0x1F1FF && i < codePoints.size && codePoints[i] in 0x1F1E6..0x1F1FF) {
+            i++
+        }
         // Consume continuation code points that glue onto the current cluster.
         while (i < codePoints.size) {
             val cp = codePoints[i]
