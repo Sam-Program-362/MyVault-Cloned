@@ -99,7 +99,13 @@ export default function SplashOverlay() {
       <Wallpaper splash />
 
       {/* Top-right Settings gear */}
-      <div className="relative z-20 flex w-full max-w-4xl items-center justify-end px-6 pt-5">
+      <div
+        className="relative z-20 flex w-full max-w-4xl items-center justify-end px-6"
+        style={{
+          paddingTop: "max(1.25rem, env(safe-area-inset-top))",
+          paddingRight: "max(1.5rem, env(safe-area-inset-right))",
+        }}
+      >
         <button
           type="button"
           onClick={() => setSettingsOpen(true)}
@@ -111,7 +117,14 @@ export default function SplashOverlay() {
         </button>
       </div>
 
-      <div className="relative z-10 flex w-full flex-1 flex-col items-center px-6 pb-14 pt-6">
+      <div
+        className="relative z-10 flex w-full flex-1 flex-col items-center px-6 pt-6"
+        style={{
+          paddingBottom: "max(3.5rem, env(safe-area-inset-bottom))",
+          paddingLeft: "max(1.5rem, env(safe-area-inset-left))",
+          paddingRight: "max(1.5rem, env(safe-area-inset-right))",
+        }}
+      >
         <div className="flex flex-1 flex-col items-center justify-center text-center">
           {/* Unboxed tracked eyebrow */}
           <div className="fade-up mb-3 flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.24em] text-[#A5B4FC]">
