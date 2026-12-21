@@ -999,3 +999,15 @@ mark {
     pointer-events: auto;
   }
 }
+
+/* Full-screen standalone PWA safe-area support (iOS notch / Dynamic Island & Android gesture bar) */
+@media (display-mode: standalone), (display-mode: fullscreen) {
+  body {
+    overscroll-behavior-y: none;
+  }
+  .app-header {
+    padding-top: max(0.5rem, env(safe-area-inset-top));
+    padding-left: max(0.75rem, env(safe-area-inset-left));
+    padding-right: max(0.75rem, env(safe-area-inset-right));
+  }
+}

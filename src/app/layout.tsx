@@ -4,13 +4,20 @@ import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { settings } from "@/db/schema";
 import { AppDataProvider } from "@/context/AppDataContext";
+import PwaManager from "@/components/PwaManager";
 import "./globals.css";
 
 // On Android, let the writing surface resize instead of sitting beneath the keyboard.
+// viewportFit: "cover" enables edge-to-edge full-screen standalone display on iOS notch devices.
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
+  viewportFit: "cover",
   interactiveWidget: "resizes-content",
+  themeColor: [
+    { media: "(prefers-color-scheme: dark)", color: "#191918" },
+    { media: "(prefers-color-scheme: light)", color: "#F9F8F6" },
+  ],
 };
 
 async function getSettingsSafe() {
@@ -27,7 +34,24 @@ export async function generateMetadata(): Promise<Metadata> {
   const name = row?.appName || "MyVault";
   return {
     title: name,
+    applicationName: name,
     description: "Organize prompts, notes and media into searchable spaces.",
+    manifest: "/manifest.webmanifest",
+    appleWebApp: {
+      capable: true,
+      title: name,
+      statusBarStyle: "black-translucent",
+    },
+    icons: {
+      icon: [
+        { url: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },
+        { url: "/icons/icon-512.png", sizes: "512x512", type: "image/png" },
+      ],
+      apple: [{ url: "/icons/apple-touch-icon.png", sizes: "180x180", type: "image/png" }],
+    },
+    other: {
+      "mobile-web-app-capable": "yes",
+    },
   };
 }
 
@@ -48,9 +72,20 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
   const isDark = row?.mode === "dark";
 
   return (
-    <html lang="en" className={isDark ? "dark" : undefined} style={{ ["--accent" as string]: accent, ["--font-scale" as string]: fontScale, ["--radius-ui" as string]: radius }}>
+    <html
+      lang="en"
+      className={isDark ? "dark" : undefined}
+      style={{
+        ["--accent" as string]: accent,
+        ["--font-scale" as string]: fontScale,
+        ["--radius-ui" as string]: radius,
+      }}
+    >
       <body className="antialiased">
-        <AppDataProvider>{children}</AppDataProvider>
+        <AppDataProvider>
+          {children}
+          <PwaManager />
+        </AppDataProvider>
       </body>
     </html>
   );
