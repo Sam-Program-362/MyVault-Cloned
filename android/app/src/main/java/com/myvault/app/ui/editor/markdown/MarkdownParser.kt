@@ -11,7 +11,14 @@ sealed interface MarkdownBlock {
     data class CodeBlock(val language: String, val code: String) : MarkdownBlock
     data object HorizontalRule : MarkdownBlock
     data class ImageBlock(val alt: String, val url: String) : MarkdownBlock
+    data class Table(
+        val headers: List<String>,
+        val alignments: List<TableAlignment>,
+        val rows: List<List<String>>,
+    ) : MarkdownBlock
 }
+
+enum class TableAlignment { LEFT, CENTER, RIGHT }
 
 sealed interface MarkdownInline {
     data class Text(val text: String) : MarkdownInline
@@ -45,6 +52,7 @@ object MarkdownParser {
 
         while (i < lines.size) {
             val line = lines[i]
+            val listLine = normalizeLeadingTabs(line)
             val trimmed = line.trim()
 
             if (trimmed.isEmpty()) {
@@ -105,7 +113,25 @@ object MarkdownParser {
                 continue
             }
 
-            // 5. Standalone image line
+            // 5. GitHub Flavored Markdown pipe table.
+            if (i + 1 < lines.size && isTableDelimiter(lines[i + 1]) && line.contains('|')) {
+                val headers = splitTableRow(line)
+                val delimiterCells = splitTableRow(lines[i + 1])
+                if (headers.isNotEmpty() && headers.size == delimiterCells.size && delimiterCells.all(::isTableAlignmentCell)) {
+                    val alignments = delimiterCells.map(::tableAlignment)
+                    i += 2
+                    val rows = mutableListOf<List<String>>()
+                    while (i < lines.size && lines[i].isNotBlank() && lines[i].contains('|')) {
+                        val cells = splitTableRow(lines[i])
+                        rows.add((0 until headers.size).map { cells.getOrElse(it) { "" } })
+                        i++
+                    }
+                    blocks.add(MarkdownBlock.Table(headers, alignments, rows))
+                    continue
+                }
+            }
+
+            // 6. Standalone image line
             val imgMatch = standaloneImageRegex.matchEntire(line)
             if (imgMatch != null) {
                 val alt = imgMatch.groupValues[1].trim()
@@ -117,7 +143,7 @@ object MarkdownParser {
             }
 
             // 6. Task list item
-            val taskMatch = taskItemRegex.matchEntire(line)
+            val taskMatch = taskItemRegex.matchEntire(listLine)
             if (taskMatch != null) {
                 val depth = (taskMatch.groupValues[1].length / 2).coerceIn(0, 4)
                 val checked = taskMatch.groupValues[2].equals("x", ignoreCase = true)
@@ -127,7 +153,7 @@ object MarkdownParser {
             }
 
             // 7. Bullet list item
-            val bulletMatch = bulletItemRegex.matchEntire(line)
+            val bulletMatch = bulletItemRegex.matchEntire(listLine)
             if (bulletMatch != null) {
                 val depth = (bulletMatch.groupValues[1].length / 2).coerceIn(0, 4)
                 blocks.add(MarkdownBlock.BulletItem(depth, parseInlines(bulletMatch.groupValues[2])))
@@ -136,7 +162,7 @@ object MarkdownParser {
             }
 
             // 8. Ordered list item
-            val orderedMatch = orderedItemRegex.matchEntire(line)
+            val orderedMatch = orderedItemRegex.matchEntire(listLine)
             if (orderedMatch != null) {
                 val depth = (orderedMatch.groupValues[1].length / 2).coerceIn(0, 4)
                 val number = orderedMatch.groupValues[2].toIntOrNull() ?: 1
@@ -157,9 +183,10 @@ object MarkdownParser {
                         hrRegex.matches(cur) ||
                         headingRegex.matches(curTrimmed) ||
                         standaloneImageRegex.matches(cur) ||
-                        taskItemRegex.matches(cur) ||
-                        bulletItemRegex.matches(cur) ||
-                        orderedItemRegex.matches(cur)
+                        taskItemRegex.matches(normalizeLeadingTabs(cur)) ||
+                        bulletItemRegex.matches(normalizeLeadingTabs(cur)) ||
+                        orderedItemRegex.matches(normalizeLeadingTabs(cur)) ||
+                        (i + 1 < lines.size && isTableDelimiter(lines[i + 1]) && cur.contains('|'))
                 ) {
                     break
                 }
@@ -171,6 +198,41 @@ object MarkdownParser {
         }
 
         return blocks
+    }
+
+    private fun normalizeLeadingTabs(line: String): String {
+        val count = line.takeWhile { it == '\t' }.length
+        return "  ".repeat(count) + line.drop(count)
+    }
+
+    private fun isTableDelimiter(line: String): Boolean =
+        line.contains('|') && splitTableRow(line).isNotEmpty() && splitTableRow(line).all(::isTableAlignmentCell)
+
+    private fun isTableAlignmentCell(cell: String): Boolean = cell.matches(Regex(":?-{3,}:?"))
+
+    private fun tableAlignment(cell: String): TableAlignment = when {
+        cell.startsWith(":") && cell.endsWith(":") -> TableAlignment.CENTER
+        cell.endsWith(":") -> TableAlignment.RIGHT
+        else -> TableAlignment.LEFT
+    }
+
+    private fun splitTableRow(line: String): List<String> {
+        val body = line.trim().removePrefix("|").removeSuffix("|")
+        if (body.isBlank()) return emptyList()
+        val cells = mutableListOf<String>()
+        val cell = StringBuilder()
+        var escaped = false
+        body.forEach { ch ->
+            when {
+                escaped -> { cell.append(ch); escaped = false }
+                ch == '\\' -> escaped = true
+                ch == '|' -> { cells.add(cell.toString().trim()); cell.clear() }
+                else -> cell.append(ch)
+            }
+        }
+        if (escaped) cell.append('\\')
+        cells.add(cell.toString().trim())
+        return cells
     }
 
     /**

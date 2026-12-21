@@ -1,6 +1,8 @@
 package com.myvault.app.ui.editor
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
@@ -39,6 +41,8 @@ import androidx.compose.material.icons.rounded.Label
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Undo
+import androidx.compose.material.icons.rounded.Redo
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material3.Checkbox
@@ -72,6 +76,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
@@ -86,6 +91,8 @@ import coil.compose.AsyncImage
 import com.myvault.app.data.MediaFiles
 import com.myvault.app.data.TagEntity
 import com.myvault.app.ui.editor.markdown.MarkdownDocument
+import com.myvault.app.ui.editor.markdown.MarkdownBlock
+import com.myvault.app.ui.editor.markdown.ImageLightboxDialog
 
 /** The host owns persistence, file pickers, tag management and deletion confirmation. */
 enum class EditorSaveState {
@@ -175,7 +182,18 @@ fun EntryEditorScreen(
     var replaceQuery by rememberSaveable(entryId) { mutableStateOf("") }
     var wholeWord by rememberSaveable(entryId) { mutableStateOf(false) }
     var editorValue by remember(entryId) { mutableStateOf(TextFieldValue(content)) }
+    val undoHistory = remember(entryId) { EditorUndoHistory(TextFieldValue(content)) }
     var editorTitle by remember(entryId) { mutableStateOf(title) }
+    val context = LocalContext.current
+    val markdownExportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("text/markdown"),
+    ) { uri ->
+        if (uri != null) runCatching {
+            context.contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use { writer ->
+                writer.write(editorValue.text)
+            }
+        }
+    }
     val focusRequester = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
     val matches =
@@ -186,21 +204,26 @@ fun EntryEditorScreen(
     LaunchedEffect(entryId, externalUpdate?.sequence) {
         if (externalUpdate != null && externalUpdate.entryId == entryId) {
             editorTitle = externalUpdate.title
-            editorValue =
-                TextFieldValue(
-                    externalUpdate.content,
-                    TextRange(externalUpdate.cursor.coerceIn(0, externalUpdate.content.length)),
-                )
+            val updatedValue = TextFieldValue(
+                externalUpdate.content,
+                TextRange(externalUpdate.cursor.coerceIn(0, externalUpdate.content.length)),
+            )
+            undoHistory.record(updatedValue, force = true)
+            editorValue = updatedValue
         }
     }
     BackHandler(enabled = previewOpen) { previewOpen = false }
     BackHandler(enabled = findOpen && !previewOpen) { findOpen = false }
 
-    fun updateBody(next: TextFieldValue) {
+    fun updateBody(next: TextFieldValue, forceHistory: Boolean = false) {
         val changed = next.text != editorValue.text
+        undoHistory.record(next, force = forceHistory)
         editorValue = next
         if (changed) onContentChange(next.text)
     }
+
+    fun undoBody() { undoHistory.undo()?.let { updateBody(it) } }
+    fun redoBody() { undoHistory.redo()?.let { updateBody(it) } }
 
     fun selectPreview(open: Boolean) {
         if (open) focusManager.clearFocus()
@@ -221,7 +244,7 @@ fun EntryEditorScreen(
         val end = editorValue.selection.max
         if (matches.any { it.first == start && it.last + 1 == end }) {
             val next = editorValue.text.replaceRange(start, end, replaceQuery)
-            updateBody(TextFieldValue(next, TextRange(start + replaceQuery.length)))
+            updateBody(TextFieldValue(next, TextRange(start + replaceQuery.length)), forceHistory = true)
         } else {
             findNext()
         }
@@ -252,6 +275,10 @@ fun EntryEditorScreen(
                     onWrite = { selectPreview(false) },
                     onPreview = { selectPreview(true) },
                 )
+                if (!previewOpen) {
+                    HistoryIcon(icon = Icons.Rounded.Undo, label = "Undo", enabled = undoHistory.canUndo, palette = palette, onClick = ::undoBody)
+                    HistoryIcon(icon = Icons.Rounded.Redo, label = "Redo", enabled = undoHistory.canRedo, palette = palette, onClick = ::redoBody)
+                }
                 EditorIcon(
                     icon = Icons.Rounded.Search,
                     label = "Find and replace",
@@ -358,6 +385,16 @@ fun EntryEditorScreen(
                                 onImport(editorValue.selection)
                             },
                         )
+                        DropdownMenuItem(
+                            text = { Text("Export to Markdown", color = palette.foreground, fontSize = 14.sp) },
+                            leadingIcon = {
+                                Icon(Icons.Rounded.UploadFile, contentDescription = null, tint = palette.muted, modifier = Modifier.size(18.dp))
+                            },
+                            onClick = {
+                                menuOpen = false
+                                markdownExportLauncher.launch(sanitizeMarkdownFilename(editorTitle))
+                            },
+                        )
                         HorizontalDivider(color = palette.line, modifier = Modifier.padding(vertical = 4.dp))
                         DropdownMenuItem(
                             text = {
@@ -407,7 +444,7 @@ fun EntryEditorScreen(
                                 replaceQuery,
                                 wholeWord,
                             )
-                        updateBody(TextFieldValue(next, TextRange(next.length)))
+                        updateBody(TextFieldValue(next, TextRange(next.length)), forceHistory = true)
                     },
                 )
                 HorizontalDivider(thickness = 1.dp, color = palette.line)
@@ -698,12 +735,15 @@ private fun PreviewCanvas(
     tags: List<TagEntity>,
     markdown: String,
 ) {
+    var lightboxImage by remember(coverImage) { mutableStateOf<MarkdownBlock.ImageBlock?>(null) }
     Column(modifier.verticalScroll(rememberScrollState())) {
         if (coverImage != null) {
             AsyncImage(
                 model = remember(coverImage) { MediaFiles.displayModel(coverImage) },
                 contentDescription = "Entry cover",
-                modifier = Modifier.fillMaxWidth().height(160.dp),
+                modifier = Modifier.fillMaxWidth().height(160.dp).clickable {
+                    lightboxImage = MarkdownBlock.ImageBlock(alt = title.ifBlank { "Entry cover" }, url = coverImage)
+                },
                 contentScale = ContentScale.Crop,
             )
             HorizontalDivider(thickness = 1.dp, color = palette.line)
@@ -753,6 +793,7 @@ private fun PreviewCanvas(
             Spacer(Modifier.height(72.dp))
         }
     }
+    lightboxImage?.let { image -> ImageLightboxDialog(image, onDismiss = { lightboxImage = null }) }
 }
 
 @Composable
@@ -856,6 +897,32 @@ private fun PillSegment(
                 contentDescription = label,
                 tint = fg,
                 modifier = Modifier.size(16.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun HistoryIcon(
+    icon: ImageVector,
+    label: String,
+    enabled: Boolean,
+    palette: EditorPalette,
+    onClick: () -> Unit,
+) {
+    IconButton(onClick = onClick, enabled = enabled, modifier = Modifier.size(48.dp)) {
+        Box(
+            Modifier.size(40.dp).background(
+                if (enabled) palette.subtle else palette.subtle.copy(alpha = 0.45f),
+                RoundedCornerShape(8.dp),
+            ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                icon,
+                contentDescription = label,
+                tint = if (enabled) palette.foreground else palette.muted.copy(alpha = 0.55f),
+                modifier = Modifier.size(18.dp),
             )
         }
     }

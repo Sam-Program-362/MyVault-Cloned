@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -65,6 +66,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -181,6 +183,49 @@ private fun MarkdownBlocks(
                     color = colors.line,
                 )
             is MarkdownBlock.ImageBlock -> ImageBlockView(block, colors, onClick = { onImageClick(block) })
+            is MarkdownBlock.Table -> TableBlockView(block, colors, inQuote)
+        }
+    }
+}
+
+@Composable
+private fun TableBlockView(block: MarkdownBlock.Table, colors: MarkdownThemeColors, inQuote: Boolean) {
+    val headerBg = if (colors.darkTheme) Color.White.copy(alpha = 0.07f) else Color.Black.copy(alpha = 0.035f)
+    val foreground = if (inQuote) colors.foreground.copy(alpha = 0.88f) else colors.foreground
+    val rows = listOf(block.headers) + block.rows
+    Column(Modifier.fillMaxWidth().padding(vertical = 10.dp).horizontalScroll(rememberScrollState())) {
+        rows.forEachIndexed { rowIndex, row ->
+            Row {
+                block.headers.indices.forEach { columnIndex ->
+                    val alignment = block.alignments.getOrElse(columnIndex) { TableAlignment.LEFT }
+                    val textAlign = when (alignment) {
+                        TableAlignment.LEFT -> TextAlign.Start
+                        TableAlignment.CENTER -> TextAlign.Center
+                        TableAlignment.RIGHT -> TextAlign.End
+                    }
+                    Box(
+                        modifier = Modifier.width(120.dp).border(0.7.dp, colors.line)
+                            .background(if (rowIndex == 0) headerBg else Color.Transparent)
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                    ) {
+                        val cellText = row.getOrElse(columnIndex) { "" }
+                        val cellInlines = remember(cellText) { MarkdownParser.parseInlines(cellText) }
+                        RichInlineText(
+                            inlines = cellInlines,
+                            style =
+                                TextStyle(
+                                    color = foreground,
+                                    fontSize = 13.sp,
+                                    lineHeight = 19.sp,
+                                    fontWeight = if (rowIndex == 0) FontWeight.SemiBold else FontWeight.Normal,
+                                    textAlign = textAlign,
+                                ),
+                            colors = colors,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -307,7 +352,7 @@ private fun OrderedItemView(
             color = colors.muted,
             fontSize = 14.sp,
             lineHeight = 24.sp,
-            modifier = Modifier.width(24.dp),
+            modifier = Modifier.widthIn(min = 24.dp).padding(end = 6.dp),
         )
         RichInlineText(
             inlines = block.inlines,
@@ -602,83 +647,6 @@ private fun ImageBlockView(
     }
 }
 
-@Composable
-private fun ImageLightboxDialog(
-    image: MarkdownBlock.ImageBlock,
-    onDismiss: () -> Unit,
-) {
-    var scale by remember { mutableFloatStateOf(1f) }
-    var offset by remember { mutableStateOf(Offset.Zero) }
-
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
-    ) {
-        Box(
-            modifier =
-                Modifier.fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.94f))
-                    .pointerInput(Unit) {
-                        detectTransformGestures { _, pan, zoom, _ ->
-                            val nextScale = (scale * zoom).coerceIn(1f, 4f)
-                            scale = nextScale
-                            offset = if (nextScale > 1f) offset + pan else Offset.Zero
-                        }
-                    }
-                    .pointerInput(Unit) {
-                        detectTapGestures(
-                            onDoubleTap = {
-                                if (scale > 1.1f) {
-                                    scale = 1f
-                                    offset = Offset.Zero
-                                } else {
-                                    scale = 2.5f
-                                }
-                            }
-                        )
-                    },
-        ) {
-            SubcomposeAsyncImage(
-                model = remember(image.url) { MediaFiles.displayModel(image.url) },
-                contentDescription = image.alt.ifBlank { "Zoomed image" },
-                contentScale = ContentScale.Fit,
-                modifier =
-                    Modifier.fillMaxSize()
-                        .padding(16.dp)
-                        .graphicsLayer(
-                            scaleX = scale,
-                            scaleY = scale,
-                            translationX = offset.x,
-                            translationY = offset.y,
-                        ),
-            )
-            Row(
-                modifier =
-                    Modifier.align(Alignment.TopCenter)
-                        .fillMaxWidth()
-                        .background(Color.Black.copy(alpha = 0.55f))
-                        .padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = image.alt.ifBlank { "Image" },
-                    color = Color.White,
-                    fontSize = 14.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                IconButton(onClick = onDismiss, modifier = Modifier.size(48.dp)) {
-                    Icon(
-                        Icons.Rounded.Close,
-                        contentDescription = "Close lightbox",
-                        tint = Color.White,
-                    )
-                }
-            }
-        }
-    }
-}
 
 @Composable
 private fun RichInlineText(
@@ -700,7 +668,8 @@ private fun RichInlineText(
                 val codeRanges = annotated.getStringAnnotations(INLINE_CODE_TAG, 0, annotated.length)
                 val radiusPx = 6.dp.toPx()
                 val strokePx = 1.dp.toPx()
-                val vInsetPx = 1.dp.toPx()
+                val vOutsetPx = 1.5.dp.toPx()
+                val hOutsetPx = 3.dp.toPx()
 
                 for (range in codeRanges) {
                     val start = range.start.coerceIn(0, annotated.length - 1)
@@ -717,10 +686,10 @@ private fun RichInlineText(
 
                         val startBox = layout.getBoundingBox(segStart)
                         val endBox = layout.getBoundingBox(segEnd)
-                        val left = minOf(startBox.left, endBox.left)
-                        val right = maxOf(startBox.right, endBox.right)
-                        val top = minOf(startBox.top, endBox.top) + vInsetPx
-                        val bottom = maxOf(startBox.bottom, endBox.bottom) - vInsetPx
+                        val left = minOf(startBox.left, endBox.left) - hOutsetPx
+                        val right = maxOf(startBox.right, endBox.right) + hOutsetPx
+                        val top = minOf(startBox.top, endBox.top) - vOutsetPx
+                        val bottom = maxOf(startBox.bottom, endBox.bottom) + vOutsetPx
 
                         if (right > left && bottom > top) {
                             val size = Size(right - left, bottom - top)
