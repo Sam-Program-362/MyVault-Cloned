@@ -2,13 +2,18 @@ import { NextResponse } from "next/server";
 import { asc } from "drizzle-orm";
 import { db } from "@/db";
 import { tags } from "@/db/schema";
+import { guardApiRequest } from "@/lib/auth";
 
-export async function GET() {
+export async function GET(request: Request) {
+  const authError = guardApiRequest(request);
+  if (authError) return authError;
   const rows = await db.select().from(tags).orderBy(asc(tags.name));
   return NextResponse.json(rows);
 }
 
 export async function POST(request: Request) {
+  const authError = guardApiRequest(request);
+  if (authError) return authError;
   const body = await request.json();
 
   if (!body.name || typeof body.name !== "string") {

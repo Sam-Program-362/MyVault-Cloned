@@ -1,12 +1,15 @@
 import { NextResponse } from "next/server";
 import { mkdir, writeFile } from "fs/promises";
 import path from "path";
+import { guardApiRequest } from "@/lib/auth";
 
 const UPLOAD_DIR = path.join(process.cwd(), "public", "uploads");
 const ALLOWED_TYPES = new Set(["image/png", "image/jpeg", "image/jpg", "image/webp", "image/gif"]);
 const MAX_SIZE = 8 * 1024 * 1024; // 8MB
 
 export async function POST(request: Request) {
+  const authError = guardApiRequest(request);
+  if (authError) return authError;
   const formData = await request.formData();
   const file = formData.get("file");
 
