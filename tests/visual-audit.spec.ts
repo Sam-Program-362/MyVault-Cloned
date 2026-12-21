@@ -12,9 +12,9 @@ const SAMPLE_SPACES = [
 ];
 
 const SAMPLE_TAGS = [
-  { id: "t-android", name: "Android", color: "#4F46E5", textColor: "#FFFFFF", reusable: true, createdAt: NOW },
-  { id: "t-ui", name: "UI/UX", color: "#047857", textColor: "#FFFFFF", reusable: true, createdAt: NOW },
-  { id: "t-sprint", name: "Sprint-Q4", color: "#B45309", textColor: "#FFFFFF", reusable: true, createdAt: NOW },
+  { id: "t-android", name: "Android", color: "#4F46E5", textColor: "#FFFFFF", reusable: true, spaceId: null, normalizedKey: "android", scopeKey: "global", createdAt: NOW },
+  { id: "t-ui", name: "UI/UX", color: "#047857", textColor: "#FFFFFF", reusable: true, spaceId: null, normalizedKey: "ui/ux", scopeKey: "global", createdAt: NOW },
+  { id: "t-sprint", name: "Sprint-Q4", color: "#B45309", textColor: "#FFFFFF", reusable: true, spaceId: "s-work", normalizedKey: "sprint-q4", scopeKey: "space:s-work", createdAt: NOW },
 ];
 
 const SAMPLE_ENTRIES = [
@@ -98,7 +98,7 @@ for (const vp of [
   test(`visual baseline: ${vp.name} dark & light`, async ({ page }) => {
     await page.setViewportSize({ width: vp.width, height: vp.height });
 
-    // 1. Dark mode: Spaces Home -> Entries -> Editor + Markdown Preview
+    // 1. Dark mode: Spaces Home -> Entries (Cards & List) -> Editor + Markdown -> Settings (Storage & Tags)
     await setupMockApi(page, "dark");
     await page.goto("/");
     await expect(page.getByText("MyVault").first()).toBeVisible();
@@ -115,13 +115,15 @@ for (const vp of [
       animations: "disabled",
     });
 
-    await page.getByText("Release Checklist v1.1").click();
-    await expect(page.getByLabel("Entry content")).toBeVisible();
+    await page.getByRole("button", { name: "List", exact: true }).click();
+    await expect(page.getByText("Release Checklist v1.1")).toBeVisible();
     await page.screenshot({
-      path: path.join(OUT_DIR, `web_${vp.name}_editor_dark.png`),
+      path: path.join(OUT_DIR, `web_${vp.name}_entries_list_dark.png`),
       animations: "disabled",
     });
 
+    await page.getByText("Release Checklist v1.1").click();
+    await expect(page.getByLabel("Entry content")).toBeVisible();
     await page.getByRole("button", { name: "Preview", exact: true }).click();
     await expect(page.locator("#entry-preview .md-code-card")).toBeVisible();
     await page.screenshot({
@@ -130,7 +132,7 @@ for (const vp of [
     });
 
     await page.getByRole("button", { name: "Close editor" }).click();
-    await page.getByRole("button", { name: "Settings" }).click();
+    await page.getByRole("button", { name: "Settings", exact: true }).click();
     await page.getByRole("button", { name: "Storage", exact: true }).click();
     await expect(page.getByText("Clean up unused images").first()).toBeVisible();
     await page.screenshot({
@@ -138,7 +140,14 @@ for (const vp of [
       animations: "disabled",
     });
 
-    // 2. Light mode: Entries Cards -> Editor Markdown Preview
+    await page.getByRole("button", { name: "Tags", exact: true }).click();
+    await expect(page.getByText("Saved reusable tags")).toBeVisible();
+    await page.screenshot({
+      path: path.join(OUT_DIR, `web_${vp.name}_settings_tags_dark.png`),
+      animations: "disabled",
+    });
+
+    // 2. Light mode: Entries (Cards & List) -> Editor Markdown -> Settings (Storage & Tags)
     await page.unroute("**/api/**");
     await setupMockApi(page, "light");
     await page.goto("/");
@@ -150,6 +159,13 @@ for (const vp of [
       animations: "disabled",
     });
 
+    await page.getByRole("button", { name: "List", exact: true }).click();
+    await expect(page.getByText("Release Checklist v1.1")).toBeVisible();
+    await page.screenshot({
+      path: path.join(OUT_DIR, `web_${vp.name}_entries_list_light.png`),
+      animations: "disabled",
+    });
+
     await page.getByText("Release Checklist v1.1").click();
     await page.getByRole("button", { name: "Preview", exact: true }).click();
     await expect(page.locator("#entry-preview .md-code-card")).toBeVisible();
@@ -158,13 +174,19 @@ for (const vp of [
       animations: "disabled",
     });
 
-    // 3. Settings -> Storage tab (Light)
     await page.getByRole("button", { name: "Close editor" }).click();
-    await page.getByRole("button", { name: "Settings" }).click();
+    await page.getByRole("button", { name: "Settings", exact: true }).click();
     await page.getByRole("button", { name: "Storage", exact: true }).click();
     await expect(page.getByText("Clean up unused images").first()).toBeVisible();
     await page.screenshot({
       path: path.join(OUT_DIR, `web_${vp.name}_settings_storage_light.png`),
+      animations: "disabled",
+    });
+
+    await page.getByRole("button", { name: "Tags", exact: true }).click();
+    await expect(page.getByText("Saved reusable tags")).toBeVisible();
+    await page.screenshot({
+      path: path.join(OUT_DIR, `web_${vp.name}_settings_tags_light.png`),
       animations: "disabled",
     });
   });

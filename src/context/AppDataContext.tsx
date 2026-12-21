@@ -27,21 +27,28 @@ const RADIUS_SCALES: Record<AppSettings["radius"], string> = {
   xl: "1.6rem",
 };
 
-function applyTheme(settings: AppSettings) {
-  if (typeof document === "undefined") return;
+function resolveIsDark(mode?: AppSettings["mode"]): boolean {
+  if (mode === "dark") return true;
+  if (mode === "light") return false;
+  if (typeof window === "undefined") return true;
+  return window.matchMedia?.("(prefers-color-scheme: dark)").matches ?? true;
+}
+
+function applyTheme(settings: AppSettings): boolean {
+  const isDark = resolveIsDark(settings.mode);
+  if (typeof document === "undefined") return isDark;
   const root = document.documentElement;
   root.style.setProperty("--accent", settings.accent);
   root.style.setProperty("--font-scale", String(FONT_SCALES[settings.fontSize] ?? 1));
   root.style.setProperty("--radius-ui", RADIUS_SCALES[settings.radius] ?? "1.1rem");
-
-  const prefersDark = window.matchMedia?.("(prefers-color-scheme: dark)").matches;
-  const isDark = settings.mode === "dark" || (settings.mode === "system" && prefersDark);
   root.classList.toggle("dark", isDark);
   document.title = settings.appName || "MyVault";
+  return isDark;
 }
 
 interface AppDataContextValue {
   loading: boolean;
+  isDark: boolean;
   settings: AppSettings | null;
   spaces: Space[];
   tags: Tag[];
@@ -61,6 +68,7 @@ const AppDataContext = createContext<AppDataContextValue | null>(null);
 
 export function AppDataProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
+  const [isDark, setIsDark] = useState(true);
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const [spaces, setSpaces] = useState<Space[]>([]);
   const [tags, setTags] = useState<Tag[]>([]);
@@ -90,7 +98,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
         setSettings(settingsData);
         setSpaces(spacesData);
         setTags(tagsData);
-        applyTheme(settingsData);
+        setIsDark(applyTheme(settingsData));
         if (spacesData.length > 0) setCurrentSpaceId(spacesData[0].id);
       } finally {
         if (active) setLoading(false);
@@ -101,15 +109,23 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
+  useEffect(() => {
+    if (!settings || settings.mode !== "system" || typeof window === "undefined") return;
+    const mq = window.matchMedia("(prefers-color-scheme: dark)");
+    const onChange = () => setIsDark(applyTheme(settings));
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, [settings]);
+
   const updateSettings = useCallback(async (patch: Partial<AppSettings>) => {
     setSettings((prev) => {
       const next = prev ? { ...prev, ...patch } : prev;
-      if (next) applyTheme(next);
+      if (next) setIsDark(applyTheme(next));
       return next;
     });
     const updated = await api.settings.update(patch);
     setSettings(updated);
-    applyTheme(updated);
+    setIsDark(applyTheme(updated));
   }, []);
 
   const addSpace = useCallback(
@@ -138,6 +154,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   const value = useMemo<AppDataContextValue>(
     () => ({
       loading,
+      isDark,
       settings,
       spaces,
       tags,
@@ -154,6 +171,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     }),
     [
       loading,
+      isDark,
       settings,
       spaces,
       tags,
