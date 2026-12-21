@@ -111,7 +111,7 @@ for (const vp of [
       animations: "disabled",
     });
 
-    await page.getByRole("button", { name: "Preview" }).click();
+    await page.getByRole("button", { name: "Preview", exact: true }).click();
     await expect(page.locator("#entry-preview .md-code-card")).toBeVisible();
     await page.screenshot({
       path: path.join(OUT_DIR, `web_${vp.name}_editor_markdown_dark.png`),
@@ -131,7 +131,7 @@ for (const vp of [
     });
 
     await page.getByText("Release Checklist v1.1").click();
-    await page.getByRole("button", { name: "Preview" }).click();
+    await page.getByRole("button", { name: "Preview", exact: true }).click();
     await expect(page.locator("#entry-preview .md-code-card")).toBeVisible();
     await page.screenshot({
       path: path.join(OUT_DIR, `web_${vp.name}_editor_markdown_light.png`),
