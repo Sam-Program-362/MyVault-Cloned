@@ -42,6 +42,26 @@ class MarkdownParserTest {
     }
 
     @Test
+    fun parsesGfmTableWithColumnAlignmentAndRows() {
+        val blocks = MarkdownParser.parse(
+            "| Name | Count | Note |\n| :--- | ---: | :---: |\n| alpha | 12 | inline code |\n| beta | 3 | ok |",
+        )
+        val table = blocks.single() as MarkdownBlock.Table
+        assertEquals(listOf("Name", "Count", "Note"), table.headers)
+        assertEquals(listOf(TableAlignment.LEFT, TableAlignment.RIGHT, TableAlignment.CENTER), table.alignments)
+        assertEquals(listOf(listOf("alpha", "12", "inline code"), listOf("beta", "3", "ok")), table.rows)
+    }
+
+    @Test
+    fun normalizesLeadingTabsWhenMeasuringListNesting() {
+        val blocks = MarkdownParser.parse("- one\n\t- two\n\t\t- three\n10. ten\n100. hundred")
+        val items = blocks.filterIsInstance<MarkdownBlock.BulletItem>()
+        assertEquals(listOf(0, 1, 2), items.map { it.depth })
+        val ordered = blocks.filterIsInstance<MarkdownBlock.OrderedItem>()
+        assertEquals(listOf(10, 100), ordered.map { it.number })
+    }
+
+    @Test
     fun extractsInlineImagesIntoDedicatedImageBlocks() {
         val md = "Reading Mode: ![Screenshot 1](local_img.jpg) trailing note"
         val blocks = MarkdownParser.parse(md)

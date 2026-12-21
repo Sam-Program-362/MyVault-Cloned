@@ -62,6 +62,14 @@ class VisualSnapshotTest {
         ```
 
         File name: `Example.js`
+
+        | Task | Count | Status |
+        | :--- | ---: | :---: |
+        | Build | 12 | `Ready` |
+        | Review | 100 | `Done` |
+
+        10. First ordered item
+        100. Multi-digit ordered item with `inline_code`
     """.trimIndent()
 
     private val sampleSpaces = listOf(
@@ -114,6 +122,48 @@ class VisualSnapshotTest {
         EntryTagCrossRef("e2", "t2"),
         EntryTagCrossRef("e3", "t5"),
     )
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w360dp-h800dp-xxhdpi")
+    fun editorWritingToolbar360ShowsHistoryActions() {
+        composeRule.setContent {
+            EntryEditorScreen(
+                entryId = "snap-history-360", title = "Editor", content = sampleMarkdown,
+                coverImage = null, pinned = false, tags = emptyList(), darkTheme = false,
+                saveState = EditorSaveState.Saved, onTitleChange = {}, onContentChange = {},
+                onClose = {}, onTogglePin = {}, onChooseCover = {}, onRemoveCover = {},
+                onAddTag = {}, onRemoveTag = {}, onImport = {}, onDelete = {},
+            )
+        }
+        composeRule.waitForIdle()
+        composeRule.onRoot().captureRoboImage("build/outputs/roborazzi/editor_writing_toolbar_360.png")
+    }
+
+    @Test
+    fun editorPreviewCoverAndMarkdownPolish() {
+        val previewMarkdown = """# Markdown preview
+
+| Feature | Count | State |
+| :--- | ---: | :---: |
+| Table | 10 | `Ready` |
+
+10. Ordered item ten
+100. Ordered item one hundred with `inline_code`
+"""
+        composeRule.setContent {
+            EntryEditorScreen(
+                entryId = "snap-cover-preview", title = "Markdown preview", content = previewMarkdown,
+                coverImage = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGMI7TjzHwAFiAKpbrfj+QAAAABJRU5ErkJggg==",
+                pinned = false, tags = emptyList(), darkTheme = false, saveState = EditorSaveState.Saved,
+                onTitleChange = {}, onContentChange = {}, onClose = {}, onTogglePin = {},
+                onChooseCover = {}, onRemoveCover = {}, onAddTag = {}, onRemoveTag = {},
+                onImport = {}, onDelete = {},
+            )
+        }
+        composeRule.onNodeWithContentDescription("Preview").performClick()
+        composeRule.waitForIdle()
+        composeRule.onRoot().captureRoboImage("build/outputs/roborazzi/editor_preview_cover_markdown.png")
+    }
 
     @Test
     fun spacesHomeDark() {
