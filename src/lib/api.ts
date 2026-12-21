@@ -27,8 +27,8 @@ export const api = {
     remove: (id: string) => request<{ ok: true }>(`/api/spaces/${id}`, { method: "DELETE" }),
   },
   tags: {
-    list: () => request<Tag[]>("/api/tags"),
-    create: (data: { name: string; color?: string; textColor?: string; reusable?: boolean }) =>
+    list: (spaceId?: string) => request<Tag[]>(spaceId ? `/api/tags?spaceId=${encodeURIComponent(spaceId)}` : "/api/tags"),
+    create: (data: { name: string; color?: string; textColor?: string; reusable?: boolean; spaceId?: string | null }) =>
       request<Tag>("/api/tags", { method: "POST", body: JSON.stringify(data) }),
     update: (id: string, patch: Partial<Tag>) =>
       request<Tag>(`/api/tags/${id}`, { method: "PATCH", body: JSON.stringify(patch) }),

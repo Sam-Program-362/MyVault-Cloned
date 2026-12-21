@@ -33,6 +33,9 @@ export interface Tag {
   color: string;
   textColor: string;
   reusable: boolean;
+  spaceId?: string | null;
+  normalizedKey?: string;
+  scopeKey?: string;
   createdAt: string;
 }
 

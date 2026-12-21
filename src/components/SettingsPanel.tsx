@@ -36,7 +36,8 @@ const RADII: { value: AppSettings["radius"]; label: string }[] = [
 ];
 
 export default function SettingsPanel({ onClose }: { onClose: () => void }) {
-  const { settings, updateSettings, tags, refreshTags } = useAppData();
+  const { settings, updateSettings, spaces, tags, refreshTags } = useAppData();
+  const spaceNameById = new Map(spaces.map((s) => [s.id, s.name]));
   const [appName, setAppName] = useState(settings?.appName ?? "MyVault");
   const [uploadingWallpaper, setUploadingWallpaper] = useState(false);
   const [exporting, setExporting] = useState(false);
@@ -371,7 +372,10 @@ export default function SettingsPanel({ onClose }: { onClose: () => void }) {
                       className="flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium"
                       style={{ background: tag.color, color: tag.textColor }}
                     >
-                      {tag.name}
+                      <span>{tag.name}</span>
+                      <span className="rounded bg-black/20 px-1.5 py-0.5 text-[10px] font-normal">
+                        {tag.spaceId ? `Local · ${spaceNameById.get(tag.spaceId) ?? "Space"}` : "Global"}
+                      </span>
                       <button
                         onClick={async () => {
                           if (confirm(`Delete tag “${tag.name}” from all entries?`)) {

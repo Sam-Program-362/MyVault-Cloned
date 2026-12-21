@@ -1,23 +1,29 @@
 import { NextResponse } from "next/server";
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
+import { ensureTagScopesSchema } from "@/db/ensureTagScopes";
 import { entries, entryTags, settings, spaces, tags } from "@/db/schema";
 import { guardApiRequest } from "@/lib/auth";
+
+export const dynamic = "force-dynamic";
 
 const SINGLETON_ID = "singleton";
 
 export async function GET(request: Request) {
   const authError = guardApiRequest(request);
   if (authError) return authError;
+
+  await ensureTagScopesSchema();
   const [settingsRow] = await db.select().from(settings).where(eq(settings.id, SINGLETON_ID));
   const spaceRows = await db.select().from(spaces);
   const tagRows = await db.select().from(tags);
   const entryRows = await db.select().from(entries);
   const joinRows = await db.select().from(entryTags);
 
+  const tagById = new Map(tagRows.map((t) => [t.id, t]));
   const tagsByEntry = new Map<string, typeof tagRows>();
   for (const join of joinRows) {
-    const tag = tagRows.find((t) => t.id === join.tagId);
+    const tag = tagById.get(join.tagId);
     if (!tag) continue;
     const list = tagsByEntry.get(join.entryId) ?? [];
     list.push(tag);
@@ -25,7 +31,7 @@ export async function GET(request: Request) {
   }
 
   const payload = {
-    version: 1,
+    version: 2,
     exportedAt: new Date().toISOString(),
     settings: settingsRow ?? null,
     spaces: spaceRows,

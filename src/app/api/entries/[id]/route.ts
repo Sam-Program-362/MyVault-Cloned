@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
+import { ensureTagScopesSchema } from "@/db/ensureTagScopes";
 import { entries, entryTags, tags } from "@/db/schema";
 import { guardApiRequest } from "@/lib/auth";
 
@@ -24,6 +25,7 @@ async function getEntryWithTags(id: string) {
 export async function GET(_request: Request, { params }: Params) {
   const authError = guardApiRequest(_request);
   if (authError) return authError;
+  await ensureTagScopesSchema();
   const { id } = await params;
   const entry = await getEntryWithTags(id);
   if (!entry) return NextResponse.json({ error: "Entry not found" }, { status: 404 });
@@ -33,6 +35,7 @@ export async function GET(_request: Request, { params }: Params) {
 export async function PATCH(request: Request, { params }: Params) {
   const authError = guardApiRequest(request);
   if (authError) return authError;
+  await ensureTagScopesSchema();
   const { id } = await params;
   const body = await request.json();
 
@@ -68,6 +71,7 @@ export async function PATCH(request: Request, { params }: Params) {
 export async function DELETE(_request: Request, { params }: Params) {
   const authError = guardApiRequest(_request);
   if (authError) return authError;
+  await ensureTagScopesSchema();
   const { id } = await params;
   await db.delete(entries).where(eq(entries.id, id));
   return NextResponse.json({ ok: true });
