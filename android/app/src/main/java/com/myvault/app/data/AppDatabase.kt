@@ -9,7 +9,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [SpaceEntity::class, TagEntity::class, EntryEntity::class, EntryTagCrossRef::class],
-    version = 2,
+    version = 3,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -153,6 +153,43 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+
+        /**
+         * Lossless v2 -> v3 migration:
+         * - Adds `entries.sortOrder` (default 0) and composite index `(spaceId, sortOrder)`.
+         * - Deterministically backfills `sortOrder` per `(spaceId, pinned)` ordered by
+         *   `updatedAt DESC, id ASC` without mutating `updatedAt`.
+         */
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `entries` ADD COLUMN `sortOrder` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_entries_spaceId_sortOrder` ON `entries` (`spaceId`, `sortOrder`)"
+                )
+                val nextByGroup = HashMap<Pair<String, Int>, Int>()
+                val updates = mutableListOf<Pair<Int, String>>()
+                db.query(
+                    "SELECT id, spaceId, pinned FROM `entries` ORDER BY spaceId ASC, pinned DESC, updatedAt DESC, id ASC"
+                ).use { cursor ->
+                    while (cursor.moveToNext()) {
+                        val id = cursor.getString(0)
+                        val spaceId = cursor.getString(1)
+                        val pinned = cursor.getInt(2)
+                        val key = spaceId to pinned
+                        val order = nextByGroup[key] ?: 0
+                        nextByGroup[key] = order + 1
+                        updates.add(order to id)
+                    }
+                }
+                for ((order, id) in updates) {
+                    db.execSQL(
+                        "UPDATE `entries` SET `sortOrder` = ? WHERE `id` = ?",
+                        arrayOf<Any>(order, id),
+                    )
+                }
+            }
+        }
+
         /** All data lives only in this on-device SQLite database — nothing is sent anywhere. */
         fun getInstance(context: Context): AppDatabase =
             instance ?: synchronized(this) {
@@ -161,7 +198,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "myvault.db",
                 )
-                    .addMigrations(MIGRATION_1_2)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                     .build()
                     .also { instance = it }
             }

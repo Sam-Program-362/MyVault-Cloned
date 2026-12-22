@@ -33,6 +33,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.DragHandle
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
@@ -75,6 +80,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.myvault.app.data.EntryEntity
+import com.myvault.app.data.ReorderLogic
 import com.myvault.app.data.SpaceEntity
 
 val paletteColors =
@@ -193,8 +199,10 @@ fun SpacesScreen(
     onDelete: (SpaceEntity) -> Unit,
     hasPlayedIntro: Boolean = true,
     onIntroPlayed: () -> Unit = {},
+    onReorder: (List<String>) -> Unit = {},
 ) {
     var creating by rememberSaveable { mutableStateOf(false) }
+    var reordering by rememberSaveable { mutableStateOf(false) }
     var editing by remember { mutableStateOf<SpaceEntity?>(null) }
     var deleting by remember { mutableStateOf<SpaceEntity?>(null) }
     val countsBySpace = remember(entries) { entries.groupingBy { it.spaceId }.eachCount() }
@@ -224,7 +232,9 @@ fun SpacesScreen(
     LaunchedEffect(creating, spaces.size) {
         if (creating) gridState.animateScrollToItem(spaces.size + 1)
     }
+    LaunchedEffect(spaces.size) { if (spaces.size < 2) reordering = false }
     BackHandler(enabled = creating) { creating = false }
+    BackHandler(enabled = reordering) { reordering = false }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val columns =
@@ -247,6 +257,25 @@ fun SpacesScreen(
                     contentAlignment = Alignment.CenterStart,
                 ) {
                     WelcomeBadge()
+                }
+                if (spaces.size > 1) {
+                    IconButton(
+                        onClick = {
+                            creating = false
+                            reordering = !reordering
+                        },
+                        modifier = Modifier.size(48.dp),
+                    ) {
+                        Icon(
+                            if (reordering) Icons.Default.Check else Icons.Default.SwapVert,
+                            contentDescription =
+                                if (reordering) "Done reordering spaces" else "Reorder spaces",
+                            tint =
+                                if (reordering) Color(0xFFA5B4FC)
+                                else Color.White.copy(alpha = 0.72f),
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
                 }
                 IconButton(onClick = onSettings, modifier = Modifier.size(48.dp)) {
                     Icon(
@@ -302,6 +331,15 @@ fun SpacesScreen(
                         space = space,
                         count = countsBySpace[space.id] ?: 0,
                         modifier = cardModifier,
+                        reordering = reordering,
+                        canMoveUp = index > 0,
+                        canMoveDown = index < spaces.lastIndex,
+                        onMoveUp = {
+                            onReorder(ReorderLogic.moveItem(spaces.map { it.id }, index, index - 1))
+                        },
+                        onMoveDown = {
+                            onReorder(ReorderLogic.moveItem(spaces.map { it.id }, index, index + 1))
+                        },
                         onOpen = { onOpen(space.id) },
                         onEdit = { editing = space },
                         onDelete = { deleting = space },
@@ -416,6 +454,11 @@ private fun SpaceCard(
     space: SpaceEntity,
     count: Int,
     modifier: Modifier = Modifier,
+    reordering: Boolean = false,
+    canMoveUp: Boolean = false,
+    canMoveDown: Boolean = false,
+    onMoveUp: () -> Unit = {},
+    onMoveDown: () -> Unit = {},
     onOpen: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
@@ -424,11 +467,16 @@ private fun SpaceCard(
     val badgeTint = remember(space.color) { parseColor(space.color).copy(alpha = 0.2f) }
     Box(modifier.fillMaxWidth()) {
         Surface(
-            onClick = onOpen,
+            onClick = { if (!reordering) onOpen() },
             modifier = Modifier.fillMaxWidth().heightIn(min = 136.dp),
             shape = RoundedCornerShape(16.dp),
-            color = Color.White.copy(alpha = 0.06f),
-            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.10f)),
+            color = Color.White.copy(alpha = if (reordering) 0.09f else 0.06f),
+            border =
+                BorderStroke(
+                    1.dp,
+                    if (reordering) Color(0xFFA5B4FC).copy(alpha = 0.55f)
+                    else Color.White.copy(alpha = 0.10f),
+                ),
         ) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Surface(
@@ -451,33 +499,77 @@ private fun SpaceCard(
                     color = Color.White.copy(alpha = 0.55f),
                     fontSize = 12.sp,
                 )
+                if (reordering) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(top = 4.dp),
+                        horizontalArrangement = Arrangement.End,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        IconButton(
+                            onClick = onMoveUp,
+                            enabled = canMoveUp,
+                            modifier = Modifier.size(48.dp),
+                        ) {
+                            Icon(
+                                Icons.Default.KeyboardArrowUp,
+                                contentDescription = "Move ${space.name} earlier",
+                                tint =
+                                    if (canMoveUp) Color.White
+                                    else Color.White.copy(alpha = 0.28f),
+                            )
+                        }
+                        IconButton(
+                            onClick = onMoveDown,
+                            enabled = canMoveDown,
+                            modifier = Modifier.size(48.dp),
+                        ) {
+                            Icon(
+                                Icons.Default.KeyboardArrowDown,
+                                contentDescription = "Move ${space.name} later",
+                                tint =
+                                    if (canMoveDown) Color.White
+                                    else Color.White.copy(alpha = 0.28f),
+                            )
+                        }
+                    }
+                }
             }
         }
         Box(Modifier.align(Alignment.TopEnd)) {
-            IconButton(onClick = { menu = true }, modifier = Modifier.size(48.dp)) {
-                Icon(
-                    Icons.Default.MoreVert,
-                    "Options for ${space.name}",
-                    tint = Color.White.copy(alpha = 0.65f),
-                )
-            }
-            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                DropdownMenuItem(
-                    text = { Text("Edit space") },
-                    leadingIcon = { Icon(Icons.Default.Edit, null) },
-                    onClick = {
-                        menu = false
-                        onEdit()
-                    },
-                )
-                DropdownMenuItem(
-                    text = { Text("Delete space") },
-                    leadingIcon = { Icon(Icons.Default.DeleteOutline, null) },
-                    onClick = {
-                        menu = false
-                        onDelete()
-                    },
-                )
+            if (reordering) {
+                Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                    Icon(
+                        Icons.Default.DragHandle,
+                        contentDescription = null,
+                        tint = Color.White.copy(alpha = 0.65f),
+                    )
+                }
+            } else {
+                IconButton(onClick = { menu = true }, modifier = Modifier.size(48.dp)) {
+                    Icon(
+                        Icons.Default.MoreVert,
+                        "Options for ${space.name}",
+                        tint = Color.White.copy(alpha = 0.65f),
+                    )
+                }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    DropdownMenuItem(
+                        text = { Text("Edit space") },
+                        leadingIcon = { Icon(Icons.Default.Edit, null) },
+                        onClick = {
+                            menu = false
+                            onEdit()
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Delete space") },
+                        leadingIcon = { Icon(Icons.Default.DeleteOutline, null) },
+                        onClick = {
+                            menu = false
+                            onDelete()
+                        },
+                    )
+                }
             }
         }
     }

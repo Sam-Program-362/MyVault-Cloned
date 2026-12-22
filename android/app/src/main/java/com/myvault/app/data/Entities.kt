@@ -64,7 +64,7 @@ data class TagEntity(
             onDelete = ForeignKey.CASCADE,
         )
     ],
-    indices = [Index("spaceId")],
+    indices = [Index("spaceId"), Index(value = ["spaceId", "sortOrder"])],
 )
 data class EntryEntity(
     @PrimaryKey val id: String,
@@ -73,6 +73,7 @@ data class EntryEntity(
     val content: String = "",
     val coverImagePath: String? = null,
     val pinned: Boolean = false,
+    val sortOrder: Int = 0,
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),
 )

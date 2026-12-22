@@ -55,6 +55,7 @@ data class EntryDto(
     val content: String = "",
     val coverImage: String? = null,
     val pinned: Boolean = false,
+    val sortOrder: Int = 0,
     val createdAt: String = Instant.now().toString(),
     val updatedAt: String = Instant.now().toString(),
     val tags: List<TagDto> = emptyList(),
@@ -131,7 +132,7 @@ class ExportImportRepository(
         val existingSpaces = spaceDao.getAll()
         val spaceByName = existingSpaces.associateBy { it.name.lowercase() }.toMutableMap()
         var nextOrder = (existingSpaces.maxOfOrNull { it.sortOrder } ?: -1) + 1
-        for (space in payload.spaces) {
+        for (space in payload.spaces.sortedBy { it.sortOrder }) {
             val key = space.name.lowercase()
             val existing = spaceByName[key]
             val targetId = if (existing != null) {
@@ -189,7 +190,12 @@ class ExportImportRepository(
         }
 
         var fallbackSpaceId: String? = null
-        for (entry in payload.entries) {
+        val nextEntryOrder = HashMap<Pair<String, Boolean>, Int>()
+        val orderedEntries =
+            payload.entries.sortedWith(
+                compareBy<EntryDto> { it.sortOrder }.thenByDescending { it.updatedAt.toEpochMillis() }
+            )
+        for (entry in orderedEntries) {
             var targetSpaceId = spaceIdMap[entry.spaceId]
             if (targetSpaceId == null) {
                 if (fallbackSpaceId == null) {
@@ -203,15 +209,24 @@ class ExportImportRepository(
                 targetSpaceId = fallbackSpaceId
             }
 
+            val resolvedSpaceId = targetSpaceId!!
+            val orderKey = resolvedSpaceId to entry.pinned
+            val entrySortOrder =
+                nextEntryOrder.getOrPut(orderKey) {
+                    entryDao.maxSortOrder(resolvedSpaceId, entry.pinned) + 1
+                }
+            nextEntryOrder[orderKey] = entrySortOrder + 1
+
             val newEntryId = java.util.UUID.randomUUID().toString()
             entryDao.upsert(
                 EntryEntity(
                     id = newEntryId,
-                    spaceId = targetSpaceId!!,
+                    spaceId = resolvedSpaceId,
                     title = entry.title,
                     content = entry.content,
                     coverImagePath = entry.coverImage,
                     pinned = entry.pinned,
+                    sortOrder = entrySortOrder,
                     createdAt = entry.createdAt.toEpochMillis(),
                     updatedAt = entry.updatedAt.toEpochMillis(),
                 ),
@@ -272,6 +287,7 @@ private fun EntryEntity.toDto(tags: List<TagDto>) = EntryDto(
     content = content,
     coverImage = coverImagePath,
     pinned = pinned,
+    sortOrder = sortOrder,
     createdAt = Instant.ofEpochMilli(createdAt).toString(),
     updatedAt = Instant.ofEpochMilli(updatedAt).toString(),
     tags = tags,

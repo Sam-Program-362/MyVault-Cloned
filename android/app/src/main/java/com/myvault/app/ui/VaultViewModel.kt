@@ -153,11 +153,33 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             message("Space deleted.")
         }
 
+    fun reorderSpaces(orderedIds: List<String>) {
+        if (orderedIds.size < 2) return
+        viewModelScope.launch {
+            runCatching { spacesDao.updateSortOrders(orderedIds) }
+                .onFailure { message("Couldn’t reorder spaces.") }
+        }
+    }
+
+    fun reorderEntries(orderedIds: List<String>) {
+        if (orderedIds.size < 2) return
+        viewModelScope.launch {
+            runCatching { entriesDao.updateSortOrders(orderedIds) }
+                .onFailure { message("Couldn’t reorder entries.") }
+        }
+    }
+
     fun createEntry(spaceId: String) =
         action("Couldn’t create entry.") {
             if (currentWriter.value != null) return@action
+            val nextTopOrder = entriesDao.minSortOrder(spaceId, false) - 1
             val entry =
-                EntryEntity(id = UUID.randomUUID().toString(), spaceId = spaceId, title = "")
+                EntryEntity(
+                    id = UUID.randomUUID().toString(),
+                    spaceId = spaceId,
+                    title = "",
+                    sortOrder = nextTopOrder,
+                )
             entriesDao.upsert(entry)
             startEditing(entry)
         }
