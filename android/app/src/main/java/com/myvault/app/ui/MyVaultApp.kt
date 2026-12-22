@@ -139,6 +139,12 @@ fun MyVaultApp(vault: VaultViewModel) {
         ) { uri ->
             uri?.let(vault::exportBackup)
         }
+    val exportZipPicker =
+        rememberLauncherForActivityResult(
+            ActivityResultContracts.CreateDocument("application/zip")
+        ) { uri ->
+            uri?.let(vault::exportZipBackup)
+        }
     val importPicker =
         rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             if (uri != null) {
@@ -456,9 +462,20 @@ fun MyVaultApp(vault: VaultViewModel) {
                                     .ifBlank { "myvault" }
                             exportPicker.launch("$fileName-export.json")
                         },
+                        onExportZip = {
+                            val fileName =
+                                settings.appName
+                                    .lowercase()
+                                    .replace(Regex("[^a-z0-9_-]+"), "-")
+                                    .trim('-')
+                                    .ifBlank { "myvault" }
+                            exportZipPicker.launch("$fileName-backup.zip")
+                        },
                         onImport = {
                             importPicker.launch(
                                 arrayOf(
+                                    "application/zip",
+                                    "application/x-zip-compressed",
                                     "application/json",
                                     "text/json",
                                     "text/plain",

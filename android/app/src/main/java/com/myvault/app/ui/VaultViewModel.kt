@@ -406,21 +406,32 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
 
     fun exportBackup(uri: Uri) =
         action("Couldn’t export backup.") {
-            val result = app.backups.exportTo(uri)
-            message("Backup saved.${imageWarning(result.externalImages)}")
+            app.backups.exportJsonTo(uri)
+            message("JSON backup saved.")
+        }
+
+    fun exportZipBackup(uri: Uri) =
+        action("Couldn’t export backup.") {
+            val result = app.backups.exportZipTo(uri)
+            val imageSummary =
+                if (result.images > 0)
+                    " with ${result.images} ${if (result.images == 1) "image" else "images"}"
+                else ""
+            message("Full backup saved$imageSummary.")
         }
 
     fun importBackup(uri: Uri, applySettings: Boolean) =
         action("Couldn’t import backup.") {
             val result = app.backups.importFrom(uri, applySettings)
-            message(
-                "Imported ${result.entries} entries, ${result.spaces} spaces and ${result.tags} tags.${imageWarning(result.externalImages)}"
-            )
+            refreshStoredMedia()
+            val summary =
+                if (result.images > 0) {
+                    "Imported ${result.entries} entries, ${result.spaces} spaces, ${result.tags} tags, and ${result.images} ${if (result.images == 1) "image" else "images"}."
+                } else {
+                    "Imported ${result.entries} entries, ${result.spaces} spaces, and ${result.tags} tags."
+                }
+            message(summary)
         }
-
-    private fun imageWarning(count: Int): String =
-        if (count == 0) ""
-        else " $count external image reference(s) may need to be re-selected on this device."
 
     data class ImportedText(val name: String, val content: String)
 

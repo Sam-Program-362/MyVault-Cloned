@@ -88,6 +88,7 @@ class ExportImportRepository(
         val settings = settingsSnapshot()
 
         val payload = ExportPayload(
+            version = 2,
             exportedAt = Instant.now().toString(),
             settings = settings,
             spaces = spaces.map { it.toDto() },
