@@ -2,6 +2,7 @@ package com.myvault.app.ui
 
 import androidx.activity.compose.BackHandler
 import android.provider.Settings
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -286,7 +287,7 @@ fun SpacesScreen(
                     contentType = { _, _ -> "space-card" },
                 ) { index, space ->
                     val cardModifier =
-                        if (index < HOME_INTRO_STAGGER_LIMIT && introProgress.value < 1f) {
+                        if (index < HOME_INTRO_STAGGER_LIMIT && !hasPlayedIntro && !reduceMotion) {
                             Modifier.animateItem().graphicsLayer {
                                 val p = computeIntroCardProgress(introProgress.value, index)
                                 alpha = p

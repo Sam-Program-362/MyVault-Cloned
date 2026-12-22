@@ -38,11 +38,7 @@ fun VaultBackdrop(settings: AppSettings, dark: Boolean, splash: Boolean) {
 
     // Isolate the static backdrop onto its own graphics layer so foreground
     // LazyVerticalGrid / LazyColumn scrolling never forces per-frame re-blurring.
-    Box(
-        Modifier.fillMaxSize()
-            .background(base)
-            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-    ) {
+    Box(Modifier.fillMaxSize().background(base)) {
         if (wallpaper == null) {
             Canvas(Modifier.fillMaxSize()) {
                 val radius = maxOf(size.width, size.height) * 0.65f
@@ -78,7 +74,10 @@ fun VaultBackdrop(settings: AppSettings, dark: Boolean, splash: Boolean) {
                 }
             val wallpaperModifier =
                 Modifier.fillMaxSize()
-                    .graphicsLayer { this.alpha = opacity }
+                    .graphicsLayer {
+                        this.alpha = opacity
+                        compositingStrategy = CompositingStrategy.Offscreen
+                    }
                     .let { mod -> if (blurDp > 0.dp) mod.blur(blurDp) else mod }
             AsyncImage(
                 model = wallpaperRequest,
