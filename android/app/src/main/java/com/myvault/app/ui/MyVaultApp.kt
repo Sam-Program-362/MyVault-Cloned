@@ -365,6 +365,7 @@ fun MyVaultApp(vault: VaultViewModel) {
                                         onOpenEntry = vault::openEntry,
                                         entryLayout = loadedLayout,
                                         onEntryLayoutChange = vault::updateEntryLayout,
+                                        onReorderEntries = vault::reorderEntries,
                                     )
                                 }
                             }
@@ -395,6 +396,7 @@ fun MyVaultApp(vault: VaultViewModel) {
                                             if (selectedSpaceId == space.id) selectedSpaceId = null
                                         }
                                     },
+                                    onReorder = vault::reorderSpaces,
                                 )
                         }
                     }

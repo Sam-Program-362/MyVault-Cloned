@@ -1,6 +1,7 @@
 package com.myvault.app.ui
 
 import android.text.format.DateUtils
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -9,7 +10,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
@@ -46,7 +46,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.DragHandle
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.PushPin
@@ -92,6 +97,7 @@ import coil.compose.AsyncImage
 import com.myvault.app.data.EntryEntity
 import com.myvault.app.data.EntryTagCrossRef
 import com.myvault.app.data.MediaFiles
+import com.myvault.app.data.ReorderLogic
 import com.myvault.app.data.SpaceEntity
 import com.myvault.app.data.TagEntity
 import com.myvault.app.data.TagIdentity
@@ -113,12 +119,14 @@ fun EntriesScreen(
     onOpenEntry: (String) -> Unit,
     entryLayout: String = "cards",
     onEntryLayoutChange: (String) -> Unit = {},
+    onReorderEntries: (List<String>) -> Unit = {},
 ) {
     var query by rememberSaveable { mutableStateOf("") }
     var tagFilter by rememberSaveable { mutableStateOf<String?>(null) }
     var chooseSpace by rememberSaveable { mutableStateOf(false) }
     var creatingSpace by rememberSaveable { mutableStateOf(false) }
     var lastSpaceId by rememberSaveable { mutableStateOf(selectedSpaceId) }
+    var reordering by rememberSaveable { mutableStateOf(false) }
     val visibleTags =
         remember(tags, entries, tagRefs, selectedSpaceId) {
             if (selectedSpaceId == null) {
@@ -156,6 +164,10 @@ fun EntriesScreen(
     val refsByEntry = remember(tagRefs) { tagRefs.groupBy { it.entryId } }
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val listLayout = entryLayout == "list"
+    val canReorderEntries =
+        selectedSpaceId != null && query.isBlank() && tagFilter == null && filtered.size > 1
+    LaunchedEffect(canReorderEntries) { if (!canReorderEntries) reordering = false }
+    BackHandler(enabled = reordering) { reordering = false }
 
     Column(Modifier.fillMaxSize()) {
         DashboardHeader(
@@ -278,6 +290,24 @@ fun EntriesScreen(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
+                    if (canReorderEntries) {
+                        IconButton(
+                            onClick = { reordering = !reordering },
+                            modifier = Modifier.size(48.dp),
+                        ) {
+                            Icon(
+                                if (reordering) Icons.Default.Check else Icons.Default.SwapVert,
+                                contentDescription =
+                                    if (reordering) "Done reordering entries"
+                                    else "Reorder entries",
+                                tint =
+                                    if (reordering) {
+                                        if (dark) Color(0xFFA5B4FC) else Color(0xFF4F46E5)
+                                    } else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
                     EntryLayoutToggle(listLayout, onEntryLayoutChange)
                     Spacer(Modifier.width(4.dp))
                     CompactNewEntryButton {
@@ -293,36 +323,49 @@ fun EntriesScreen(
             }
             items(filtered, key = { it.id }) { entry ->
                 val entryTags = refsByEntry[entry.id].orEmpty().mapNotNull { tagsById[it.tagId] }
-                var entryVisible by remember(entry.id) { mutableStateOf(false) }
-                LaunchedEffect(entry.id) { entryVisible = true }
-                AnimatedVisibility(
-                    visible = entryVisible,
+                val (canMoveUp, canMoveDown) =
+                    if (reordering) ReorderLogic.entryMoveBounds(filtered, entry.id)
+                    else false to false
+                val moveUp: () -> Unit = {
+                    ReorderLogic.moveEntryWithinPinGroup(filtered, entry.id, -1)
+                        ?.let(onReorderEntries)
+                }
+                val moveDown: () -> Unit = {
+                    ReorderLogic.moveEntryWithinPinGroup(filtered, entry.id, 1)
+                        ?.let(onReorderEntries)
+                }
+                AnimatedContent(
+                    targetState = listLayout,
                     modifier = Modifier.animateItem(),
-                    enter = fadeIn(tween(200)) + scaleIn(tween(200), initialScale = 0.98f),
-                    label = "Entry entrance",
-                ) {
-                    AnimatedContent(
-                        targetState = listLayout,
-                        transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(120)) },
-                        label = "Entry layout",
-                    ) { showList ->
-                        if (showList) {
-                            EntryListRow(
-                                entry = entry,
-                                tags = entryTags,
-                                dark = dark,
-                                onOpen = { onOpenEntry(entry.id) },
-                            )
-                        } else {
-                            EntryCard(
-                                entry = entry,
-                                tags = entryTags,
-                                space = spaces.find { it.id == entry.spaceId },
-                                showSpace = selectedSpaceId == null,
-                                dark = dark,
-                                onClick = { onOpenEntry(entry.id) },
-                            )
-                        }
+                    transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(120)) },
+                    label = "Entry layout",
+                ) { showList ->
+                    if (showList) {
+                        EntryListRow(
+                            entry = entry,
+                            tags = entryTags,
+                            dark = dark,
+                            reordering = reordering,
+                            canMoveUp = canMoveUp,
+                            canMoveDown = canMoveDown,
+                            onMoveUp = moveUp,
+                            onMoveDown = moveDown,
+                            onOpen = { onOpenEntry(entry.id) },
+                        )
+                    } else {
+                        EntryCard(
+                            entry = entry,
+                            tags = entryTags,
+                            space = spaces.find { it.id == entry.spaceId },
+                            showSpace = selectedSpaceId == null,
+                            dark = dark,
+                            reordering = reordering,
+                            canMoveUp = canMoveUp,
+                            canMoveDown = canMoveDown,
+                            onMoveUp = moveUp,
+                            onMoveDown = moveDown,
+                            onClick = { onOpenEntry(entry.id) },
+                        )
                     }
                 }
             }
@@ -438,6 +481,11 @@ private fun EntryListRow(
     entry: EntryEntity,
     tags: List<TagEntity>,
     dark: Boolean,
+    reordering: Boolean = false,
+    canMoveUp: Boolean = false,
+    canMoveDown: Boolean = false,
+    onMoveUp: () -> Unit = {},
+    onMoveDown: () -> Unit = {},
     onOpen: () -> Unit,
 ) {
     var expanded by rememberSaveable(entry.id) { mutableStateOf(false) }
@@ -459,9 +507,18 @@ private fun EntryListRow(
     ) {
         Column {
             Row(
-                Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onOpen),
+                Modifier.fillMaxWidth()
+                    .let { mod -> if (reordering) mod else mod.clickable(role = Role.Button, onClick = onOpen) },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                if (reordering) {
+                    Icon(
+                        Icons.Default.DragHandle,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 10.dp).size(20.dp),
+                    )
+                }
                 Column(
                     Modifier.weight(1f)
                         .padding(start = 14.dp, top = 12.dp, bottom = 12.dp, end = 6.dp),
@@ -541,7 +598,28 @@ private fun EntryListRow(
                         )
                     }
                 }
-                IconButton(
+                if (reordering) {
+                    IconButton(
+                        onClick = onMoveUp,
+                        enabled = canMoveUp,
+                        modifier = Modifier.size(48.dp),
+                    ) {
+                        Icon(
+                            Icons.Default.KeyboardArrowUp,
+                            contentDescription = "Move $title up",
+                        )
+                    }
+                    IconButton(
+                        onClick = onMoveDown,
+                        enabled = canMoveDown,
+                        modifier = Modifier.size(48.dp),
+                    ) {
+                        Icon(
+                            Icons.Default.KeyboardArrowDown,
+                            contentDescription = "Move $title down",
+                        )
+                    }
+                } else IconButton(
                     onClick = { expanded = !expanded },
                     modifier =
                         Modifier.size(48.dp).semantics {
@@ -827,18 +905,65 @@ private fun EntryCard(
     space: SpaceEntity?,
     showSpace: Boolean,
     dark: Boolean,
+    reordering: Boolean = false,
+    canMoveUp: Boolean = false,
+    canMoveDown: Boolean = false,
+    onMoveUp: () -> Unit = {},
+    onMoveDown: () -> Unit = {},
     onClick: () -> Unit,
 ) {
     val pinTint = if (dark) Color(0xFFA5B4FC) else Color(0xFF4F46E5)
     val summaryPreview = remember(entry.content) { plainTextPreview(entry.content) }
+    val title = entry.title.ifBlank { "Untitled entry" }
     Surface(
-        onClick = onClick,
+        onClick = { if (!reordering) onClick() },
         modifier = Modifier.fillMaxWidth().testTag("entry-card-${entry.id}"),
         shape = MaterialTheme.shapes.large,
         color = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)),
+        border =
+            BorderStroke(
+                1.dp,
+                if (reordering) MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+                else MaterialTheme.colorScheme.outline.copy(alpha = 0.2f),
+            ),
     ) {
         Column {
+            if (reordering) {
+                Row(
+                    Modifier.fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.08f))
+                        .padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        Icons.Default.DragHandle,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 4.dp).size(18.dp),
+                    )
+                    Spacer(Modifier.weight(1f))
+                    IconButton(
+                        onClick = onMoveUp,
+                        enabled = canMoveUp,
+                        modifier = Modifier.size(48.dp),
+                    ) {
+                        Icon(
+                            Icons.Default.KeyboardArrowUp,
+                            contentDescription = "Move $title up",
+                        )
+                    }
+                    IconButton(
+                        onClick = onMoveDown,
+                        enabled = canMoveDown,
+                        modifier = Modifier.size(48.dp),
+                    ) {
+                        Icon(
+                            Icons.Default.KeyboardArrowDown,
+                            contentDescription = "Move $title down",
+                        )
+                    }
+                }
+            }
             if (entry.coverImagePath != null) {
                 AsyncImage(
                     model =

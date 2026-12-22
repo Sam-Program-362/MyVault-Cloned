@@ -14,8 +14,16 @@ interface SpaceDao {
     @Query("SELECT * FROM spaces ORDER BY sortOrder ASC, createdAt ASC")
     fun observeAll(): Flow<List<SpaceEntity>>
 
-    @Query("SELECT * FROM spaces")
+    @Query("SELECT * FROM spaces ORDER BY sortOrder ASC, createdAt ASC")
     suspend fun getAll(): List<SpaceEntity>
+
+    @Query("UPDATE spaces SET sortOrder = :sortOrder WHERE id = :id")
+    suspend fun updateSortOrder(id: String, sortOrder: Int)
+
+    @Transaction
+    suspend fun updateSortOrders(orderedIds: List<String>) {
+        orderedIds.forEachIndexed { index, id -> updateSortOrder(id, index) }
+    }
 
     @Upsert
     suspend fun upsert(space: SpaceEntity)
@@ -66,7 +74,7 @@ interface EntryDao {
     @Query(
         "SELECT * FROM entries WHERE (:spaceId IS NULL OR spaceId = :spaceId) " +
             "AND (:query IS NULL OR title LIKE '%' || :query || '%' OR content LIKE '%' || :query || '%') " +
-            "ORDER BY pinned DESC, updatedAt DESC",
+            "ORDER BY pinned DESC, sortOrder ASC, updatedAt DESC",
     )
     fun observeFiltered(spaceId: String?, query: String?): Flow<List<EntryEntity>>
 
@@ -82,8 +90,22 @@ interface EntryDao {
     @Query("DELETE FROM entries WHERE id = :id")
     suspend fun delete(id: String)
 
-    @Query("SELECT * FROM entries")
+    @Query("SELECT * FROM entries ORDER BY spaceId ASC, pinned DESC, sortOrder ASC, updatedAt DESC")
     suspend fun getAll(): List<EntryEntity>
+
+    @Query("SELECT COALESCE(MIN(sortOrder), 0) FROM entries WHERE spaceId = :spaceId AND pinned = :pinned")
+    suspend fun minSortOrder(spaceId: String, pinned: Boolean): Int
+
+    @Query("SELECT COALESCE(MAX(sortOrder), -1) FROM entries WHERE spaceId = :spaceId AND pinned = :pinned")
+    suspend fun maxSortOrder(spaceId: String, pinned: Boolean): Int
+
+    @Query("UPDATE entries SET sortOrder = :sortOrder WHERE id = :id")
+    suspend fun updateSortOrder(id: String, sortOrder: Int)
+
+    @Transaction
+    suspend fun updateSortOrders(orderedIds: List<String>) {
+        orderedIds.forEachIndexed { index, id -> updateSortOrder(id, index) }
+    }
 
     @Query("SELECT * FROM entry_tags WHERE entryId = :entryId")
     suspend fun tagRefsForEntry(entryId: String): List<EntryTagCrossRef>
