@@ -4,6 +4,7 @@ import { db } from "@/db";
 import { ensureManualSortOrderSchema } from "@/db/ensureManualSortOrder";
 import { entries } from "@/db/schema";
 import { guardApiRequest } from "@/lib/auth";
+import { isUuid } from "@/lib/security";
 
 export const dynamic = "force-dynamic";
 

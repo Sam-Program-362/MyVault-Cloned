@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { useAppData } from "@/context/AppDataContext";
 import { api } from "@/lib/api";
+import { sanitizeSafeUrl } from "@/lib/security";
 import { accessibleTagChipColors } from "@/lib/colorContrast";
 import { formatBytes } from "@/lib/imageValidation";
 import type { AppSettings, StorageSummary, StoredMediaAsset } from "@/lib/types";
@@ -587,7 +588,7 @@ export default function SettingsPanel({ onClose }: { onClose: () => void }) {
                               >
                                 {/* eslint-disable-next-line @next/next/no-img-element */}
                                 <img
-                                  src={asset.url}
+                                  src={sanitizeSafeUrl(asset.url, { allowDataImage: true }) ?? ""}
                                   alt={asset.fileName}
                                   className="h-12 w-12 shrink-0 rounded-lg bg-black/5 object-cover dark:bg-white/10"
                                 />

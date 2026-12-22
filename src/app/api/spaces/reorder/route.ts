@@ -3,6 +3,7 @@ import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { spaces } from "@/db/schema";
 import { guardApiRequest } from "@/lib/auth";
+import { isUuid } from "@/lib/security";
 
 export const dynamic = "force-dynamic";
 

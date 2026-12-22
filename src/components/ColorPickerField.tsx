@@ -195,6 +195,22 @@ export default function ColorPickerField({
             aria-valuemax={100}
             aria-valuenow={Math.round(hsv[1] * 100)}
             tabIndex={0}
+            onKeyDown={(e) => {
+              const step = e.shiftKey ? 0.1 : 0.05;
+              if (e.key === "ArrowRight") {
+                e.preventDefault();
+                applyHsv(hsv[0], hsv[1] + step, hsv[2]);
+              } else if (e.key === "ArrowLeft") {
+                e.preventDefault();
+                applyHsv(hsv[0], hsv[1] - step, hsv[2]);
+              } else if (e.key === "ArrowUp") {
+                e.preventDefault();
+                applyHsv(hsv[0], hsv[1], hsv[2] + step);
+              } else if (e.key === "ArrowDown") {
+                e.preventDefault();
+                applyHsv(hsv[0], hsv[1], hsv[2] - step);
+              }
+            }}
             onPointerDown={(e) => {
               draggingSv.current = true;
               e.currentTarget.setPointerCapture(e.pointerId);

@@ -132,3 +132,9 @@ export function validateCsrfOrigin(request: Request): { ok: true } | { ok: false
     return { ok: false, reason: "Invalid Origin or Referer header" };
   }
 }
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function isUuid(value: unknown): value is string {
+  return typeof value === "string" && UUID_RE.test(value);
+}

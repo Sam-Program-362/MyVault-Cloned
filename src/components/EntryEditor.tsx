@@ -22,6 +22,7 @@ import {
   X,
 } from "lucide-react";
 import { api } from "@/lib/api";
+import { sanitizeSafeUrl } from "@/lib/security";
 import type { Entry, StoredMediaAsset, Tag } from "@/lib/types";
 import TagPicker from "@/components/TagPicker";
 import Markdown from "@/components/Markdown";
@@ -75,6 +76,8 @@ export default function EntryEditor({ entryId, onClose, onSaved, onDeleted }: Pr
 
   const [undoStack, setUndoStack] = useState<string[]>([]);
   const [redoStack, setRedoStack] = useState<string[]>([]);
+  const undoStackRef = useRef<string[]>([]);
+  const redoStackRef = useRef<string[]>([]);
 
   const [imageChooserOpen, setImageChooserOpen] = useState(false);
   const [vaultPickerOpen, setVaultPickerOpen] = useState(false);
@@ -117,6 +120,8 @@ export default function EntryEditor({ entryId, onClose, onSaved, onDeleted }: Pr
       setEntry(data);
       setTitle(data.title);
       setContent(data.content);
+      undoStackRef.current = [];
+      redoStackRef.current = [];
       setUndoStack([]);
       setRedoStack([]);
       draftRef.current = { title: data.title, content: data.content };
@@ -211,7 +216,10 @@ export default function EntryEditor({ entryId, onClose, onSaved, onDeleted }: Pr
     (nextContent: string, recordHistory = true) => {
       const prevContent = draftRef.current.content;
       if (recordHistory && nextContent !== prevContent) {
-        setUndoStack((stack) => [...stack.slice(-(MAX_UNDO_HISTORY - 1)), prevContent]);
+        const nextUndo = [...undoStackRef.current.slice(-(MAX_UNDO_HISTORY - 1)), prevContent];
+        undoStackRef.current = nextUndo;
+        redoStackRef.current = [];
+        setUndoStack(nextUndo);
         setRedoStack([]);
       }
       setContent(nextContent);
@@ -226,29 +234,35 @@ export default function EntryEditor({ entryId, onClose, onSaved, onDeleted }: Pr
   };
 
   const handleUndo = useCallback(() => {
-    setUndoStack((stack) => {
-      if (stack.length === 0) return stack;
-      const previous = stack[stack.length - 1];
-      const current = draftRef.current.content;
-      setRedoStack((r) => [...r.slice(-(MAX_UNDO_HISTORY - 1)), current]);
-      setContent(previous);
-      draftRef.current = { ...draftRef.current, content: previous };
-      scheduleDraftSave(draftRef.current);
-      return stack.slice(0, -1);
-    });
+    const stack = undoStackRef.current;
+    if (stack.length === 0) return;
+    const previous = stack[stack.length - 1];
+    const current = draftRef.current.content;
+    const nextUndo = stack.slice(0, -1);
+    const nextRedo = [...redoStackRef.current.slice(-(MAX_UNDO_HISTORY - 1)), current];
+    undoStackRef.current = nextUndo;
+    redoStackRef.current = nextRedo;
+    setUndoStack(nextUndo);
+    setRedoStack(nextRedo);
+    setContent(previous);
+    draftRef.current = { ...draftRef.current, content: previous };
+    scheduleDraftSave(draftRef.current);
   }, [scheduleDraftSave]);
 
   const handleRedo = useCallback(() => {
-    setRedoStack((stack) => {
-      if (stack.length === 0) return stack;
-      const next = stack[stack.length - 1];
-      const current = draftRef.current.content;
-      setUndoStack((u) => [...u.slice(-(MAX_UNDO_HISTORY - 1)), current]);
-      setContent(next);
-      draftRef.current = { ...draftRef.current, content: next };
-      scheduleDraftSave(draftRef.current);
-      return stack.slice(0, -1);
-    });
+    const stack = redoStackRef.current;
+    if (stack.length === 0) return;
+    const next = stack[stack.length - 1];
+    const current = draftRef.current.content;
+    const nextRedo = stack.slice(0, -1);
+    const nextUndo = [...undoStackRef.current.slice(-(MAX_UNDO_HISTORY - 1)), current];
+    undoStackRef.current = nextUndo;
+    redoStackRef.current = nextRedo;
+    setUndoStack(nextUndo);
+    setRedoStack(nextRedo);
+    setContent(next);
+    draftRef.current = { ...draftRef.current, content: next };
+    scheduleDraftSave(draftRef.current);
   }, [scheduleDraftSave]);
 
   const handleExportMarkdown = () => {
@@ -531,6 +545,7 @@ export default function EntryEditor({ entryId, onClose, onSaved, onDeleted }: Pr
   };
   const processing = uploadingCover || uploadingInline || importingFile || creatingTag;
   const displayedSaveState = processing && saveState !== "error" ? "saving" : saveState;
+  const safeCoverImage = sanitizeSafeUrl(coverImage, { allowDataImage: true });
 
   return (
     <div className={`entry-editor ${previewOpen ? "is-preview-open" : ""}`} aria-label="Entry editor">
@@ -629,7 +644,7 @@ export default function EntryEditor({ entryId, onClose, onSaved, onDeleted }: Pr
 
       <div className="editor-workspace">
       <div className="editor-document" inert={closing}>
-        {coverImage ? (
+        {safeCoverImage ? (
           <div className="editor-cover-image">
             <button
               type="button"
@@ -640,7 +655,7 @@ export default function EntryEditor({ entryId, onClose, onSaved, onDeleted }: Pr
             >
               {/* User-provided uploads can be local paths or remote URLs. */}
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={coverImage} alt="Entry cover" />
+              <img src={safeCoverImage} alt="Entry cover" />
             </button>
             <button type="button" onClick={removeCover} className="editor-cover-remove" aria-label="Remove cover image" title="Remove cover image"><X size={16} /></button>
           </div>
@@ -721,7 +736,7 @@ export default function EntryEditor({ entryId, onClose, onSaved, onDeleted }: Pr
       </aside>
       </div>
 
-      {coverLightboxOpen && coverImage && (
+      {coverLightboxOpen && safeCoverImage && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4 backdrop-blur-sm"
           role="dialog"
@@ -739,7 +754,7 @@ export default function EntryEditor({ entryId, onClose, onSaved, onDeleted }: Pr
           </button>
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
-            src={coverImage}
+            src={safeCoverImage}
             alt="Entry cover full size"
             className="max-h-[90vh] max-w-[92vw] rounded-xl object-contain shadow-2xl"
             onClick={(event) => event.stopPropagation()}
@@ -841,7 +856,7 @@ export default function EntryEditor({ entryId, onClose, onSaved, onDeleted }: Pr
                         <div className="h-24 w-full overflow-hidden bg-black/5 dark:bg-white/5">
                           {/* eslint-disable-next-line @next/next/no-img-element */}
                           <img
-                            src={asset.url}
+                            src={sanitizeSafeUrl(asset.url, { allowDataImage: true }) ?? ""}
                             alt={asset.fileName}
                             className="h-full w-full object-cover transition group-hover:scale-105"
                           />

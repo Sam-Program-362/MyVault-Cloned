@@ -4,6 +4,7 @@ import { db } from "@/db";
 import { ensureMediaAssetsTable } from "@/db/ensureMediaAssets";
 import { mediaAssets } from "@/db/schema";
 import { guardApiRequest } from "@/lib/auth";
+import { isUuid } from "@/lib/security";
 import { deleteImageAsset } from "@/lib/storage";
 
 export const dynamic = "force-dynamic";
