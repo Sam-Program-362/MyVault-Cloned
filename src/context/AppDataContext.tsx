@@ -70,6 +70,10 @@ interface AppDataContextValue {
   addSpace: (data: Partial<Space>) => Promise<Space>;
   renameSpace: (id: string, patch: Partial<Space>) => Promise<void>;
   deleteSpace: (id: string) => Promise<void>;
+  reorderSpaces: (orderedIds: string[]) => Promise<void>;
+  pendingOpenEntry: { entryId: string; spaceId: string } | null;
+  requestOpenEntry: (entryId: string, spaceId: string) => void;
+  clearPendingOpenEntry: () => void;
 }
 
 const AppDataContext = createContext<AppDataContextValue | null>(null);
@@ -82,6 +86,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   const [tags, setTags] = useState<Tag[]>([]);
   const [entered, setEntered] = useState(false);
   const [currentSpaceId, setCurrentSpaceId] = useState<string | null>(null);
+  const [pendingOpenEntry, setPendingOpenEntry] = useState<{ entryId: string; spaceId: string } | null>(null);
 
   const refreshSpaces = useCallback(async () => {
     const data = await api.spaces.list();
@@ -150,6 +155,31 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     setSpaces((prev) => prev.map((s) => (s.id === id ? { ...s, ...updated } : s)));
   }, []);
 
+  const reorderSpaces = useCallback(async (orderedIds: string[]) => {
+    setSpaces((prev) => {
+      const byId = new Map(prev.map((s) => [s.id, s]));
+      const reordered = orderedIds
+        .map((id, idx) => {
+          const item = byId.get(id);
+          return item ? { ...item, sortOrder: idx } : null;
+        })
+        .filter((s): s is Space => s !== null);
+      const seen = new Set(reordered.map((s) => s.id));
+      return [...reordered, ...prev.filter((s) => !seen.has(s.id))];
+    });
+    await api.spaces.reorder(orderedIds);
+  }, []);
+
+  const requestOpenEntry = useCallback((entryId: string, spaceId: string) => {
+    setCurrentSpaceId(spaceId);
+    setEntered(true);
+    setPendingOpenEntry({ entryId, spaceId });
+  }, []);
+
+  const clearPendingOpenEntry = useCallback(() => {
+    setPendingOpenEntry(null);
+  }, []);
+
   const deleteSpace = useCallback(
     async (id: string) => {
       await api.spaces.remove(id);
@@ -176,6 +206,10 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       addSpace,
       renameSpace,
       deleteSpace,
+      reorderSpaces,
+      pendingOpenEntry,
+      requestOpenEntry,
+      clearPendingOpenEntry,
     }),
     [
       loading,
@@ -191,6 +225,10 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       addSpace,
       renameSpace,
       deleteSpace,
+      reorderSpaces,
+      pendingOpenEntry,
+      requestOpenEntry,
+      clearPendingOpenEntry,
     ],
   );
 

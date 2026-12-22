@@ -25,6 +25,8 @@ export const api = {
     update: (id: string, patch: Partial<Space>) =>
       request<Space>(`/api/spaces/${id}`, { method: "PATCH", body: JSON.stringify(patch) }),
     remove: (id: string) => request<{ ok: true }>(`/api/spaces/${id}`, { method: "DELETE" }),
+    reorder: (orderedIds: string[]) =>
+      request<{ ok: true }>("/api/spaces/reorder", { method: "POST", body: JSON.stringify({ orderedIds }) }),
   },
   tags: {
     list: (spaceId?: string) => request<Tag[]>(spaceId ? `/api/tags?spaceId=${encodeURIComponent(spaceId)}` : "/api/tags"),
@@ -49,6 +51,11 @@ export const api = {
     update: (id: string, patch: Partial<Entry> & { tagIds?: string[] }) =>
       request<Entry>(`/api/entries/${id}`, { method: "PATCH", body: JSON.stringify(patch) }),
     remove: (id: string) => request<{ ok: true }>(`/api/entries/${id}`, { method: "DELETE" }),
+    reorder: (spaceId: string, pinned: boolean, orderedIds: string[]) =>
+      request<{ ok: true }>("/api/entries/reorder", {
+        method: "POST",
+        body: JSON.stringify({ spaceId, pinned, orderedIds }),
+      }),
   },
   upload: async (file: File): Promise<{ url: string }> => {
     const formData = new FormData();
@@ -63,6 +70,7 @@ export const api = {
   storage: {
     get: () => request<StorageSummary>("/api/storage"),
     cleanup: () => request<{ ok: true; deletedCount: number; reclaimedBytes: number }>("/api/storage/cleanup", { method: "POST" }),
+    remove: (id: string) => request<{ ok: true; id: string }>(`/api/storage/${id}`, { method: "DELETE" }),
   },
   export: () => request<ExportPayload>("/api/export"),
   import: (payload: unknown, applySettings: boolean) =>

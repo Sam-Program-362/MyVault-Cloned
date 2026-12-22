@@ -1,5 +1,6 @@
 import {
   boolean,
+  index,
   integer,
   pgTable,
   primaryKey,
@@ -56,18 +57,23 @@ export const tags = pgTable(
 
 // Entries hold the actual title/manual-style name, markdown content and an
 // optional cover image.
-export const entries = pgTable("entries", {
-  id: uuid("id").primaryKey(),
-  spaceId: uuid("space_id")
-    .notNull()
-    .references(() => spaces.id, { onDelete: "cascade" }),
-  title: text("title").notNull().default("Untitled entry"),
-  content: text("content").notNull().default(""),
-  coverImage: text("cover_image"),
-  pinned: boolean("pinned").notNull().default(false),
-  createdAt: timestamp("created_at").notNull().defaultNow(),
-  updatedAt: timestamp("updated_at").notNull().defaultNow(),
-});
+export const entries = pgTable(
+  "entries",
+  {
+    id: uuid("id").primaryKey(),
+    spaceId: uuid("space_id")
+      .notNull()
+      .references(() => spaces.id, { onDelete: "cascade" }),
+    title: text("title").notNull().default("Untitled entry"),
+    content: text("content").notNull().default(""),
+    coverImage: text("cover_image"),
+    pinned: boolean("pinned").notNull().default(false),
+    sortOrder: integer("sort_order").notNull().default(0),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (table) => [index("entries_space_sort_idx").on(table.spaceId, table.sortOrder)],
+);
 
 // Many-to-many join table between entries and tags.
 export const entryTags = pgTable(

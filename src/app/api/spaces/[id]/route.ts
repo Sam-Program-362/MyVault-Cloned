@@ -3,6 +3,7 @@ import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { spaces } from "@/db/schema";
 import { guardApiRequest } from "@/lib/auth";
+import { sanitizeHexColor, sanitizeSpaceIcon } from "@/lib/security";
 
 interface Params {
   params: Promise<{ id: string }>;
@@ -17,6 +18,12 @@ export async function PATCH(request: Request, { params }: Params) {
   const allowed: Record<string, unknown> = {};
   for (const field of ["name", "description", "icon", "color", "sortOrder"] as const) {
     if (field in body) allowed[field] = body[field];
+  }
+  if ("color" in allowed) {
+    allowed.color = sanitizeHexColor(typeof allowed.color === "string" ? allowed.color : null, "#6366f1");
+  }
+  if ("icon" in allowed) {
+    allowed.icon = sanitizeSpaceIcon(typeof allowed.icon === "string" ? allowed.icon : null, "📁");
   }
 
   const [updated] = await db

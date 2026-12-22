@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
-import { asc, count, eq } from "drizzle-orm";
+import { asc, count, eq, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { entries, spaces } from "@/db/schema";
 import { guardApiRequest } from "@/lib/auth";
+import { sanitizeHexColor, sanitizeSpaceIcon } from "@/lib/security";
 
 export async function GET(request: Request) {
   const authError = guardApiRequest(request);
@@ -35,8 +36,10 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Space name is required" }, { status: 400 });
   }
 
-  const maxOrderRows = await db.select().from(spaces);
-  const maxOrder = maxOrderRows.reduce((max, s) => Math.max(max, s.sortOrder), -1);
+  const [maxRow] = await db
+    .select({ maxOrder: sql<number>`COALESCE(MAX(${spaces.sortOrder}), -1)` })
+    .from(spaces);
+  const nextSortOrder = Number(maxRow?.maxOrder ?? -1) + 1;
 
   const [created] = await db
     .insert(spaces)
@@ -44,9 +47,9 @@ export async function POST(request: Request) {
       id: crypto.randomUUID(),
       name: body.name.trim(),
       description: body.description?.trim() || null,
-      icon: body.icon || "📁",
-      color: body.color || "#6366f1",
-      sortOrder: maxOrder + 1,
+      icon: sanitizeSpaceIcon(body.icon, "📁"),
+      color: sanitizeHexColor(body.color, "#6366f1"),
+      sortOrder: nextSortOrder,
     })
     .returning();
 

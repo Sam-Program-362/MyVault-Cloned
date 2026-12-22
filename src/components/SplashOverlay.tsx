@@ -1,10 +1,24 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { MoreHorizontal, Pencil, Plus, Settings as SettingsIcon, Sparkles, Trash2 } from "lucide-react";
+import {
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
+  Check,
+  MoreHorizontal,
+  Pencil,
+  Plus,
+  Settings as SettingsIcon,
+  Sparkles,
+  Trash2,
+} from "lucide-react";
 import { useAppData } from "@/context/AppDataContext";
 import { CANONICAL_SPACE_COLORS } from "@/lib/colorContrast";
+import { moveItemByDelta } from "@/lib/reorder";
+import { isSingleGraphemeEmoji } from "@/lib/security";
 import type { Space } from "@/lib/types";
+import ColorPickerField from "@/components/ColorPickerField";
 import Wallpaper from "@/components/Wallpaper";
 import SettingsPanel from "@/components/SettingsPanel";
 
@@ -28,13 +42,24 @@ function AnimatedTitle({ text }: { text: string }) {
 }
 
 export default function SplashOverlay() {
-  const { settings, spaces, addSpace, renameSpace, deleteSpace, setEntered, setCurrentSpaceId } = useAppData();
+  const {
+    settings,
+    spaces,
+    addSpace,
+    renameSpace,
+    deleteSpace,
+    reorderSpaces,
+    setEntered,
+    setCurrentSpaceId,
+  } = useAppData();
   const [creating, setCreating] = useState(false);
   const [editingSpace, setEditingSpace] = useState<Space | null>(null);
   const [menuOpenId, setMenuOpenId] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [reordering, setReordering] = useState(false);
   const [name, setName] = useState("");
   const [icon, setIcon] = useState(ICON_CHOICES[0]);
+  const [customEmoji, setCustomEmoji] = useState("");
   const [color, setColor] = useState<string>(CANONICAL_SPACE_COLORS[0]);
   const [busy, setBusy] = useState(false);
 
@@ -46,19 +71,24 @@ export default function SplashOverlay() {
   };
 
   const openCreate = () => {
+    setReordering(false);
     setEditingSpace(null);
     setName("");
     setIcon(ICON_CHOICES[0]);
+    setCustomEmoji("");
     setColor(CANONICAL_SPACE_COLORS[0]);
     setCreating(true);
     setMenuOpenId(null);
   };
 
   const openEdit = (space: Space) => {
+    setReordering(false);
     setCreating(false);
     setEditingSpace(space);
     setName(space.name);
-    setIcon(space.icon || ICON_CHOICES[0]);
+    const spaceIcon = space.icon || ICON_CHOICES[0];
+    setIcon(spaceIcon);
+    setCustomEmoji(ICON_CHOICES.includes(spaceIcon) ? "" : spaceIcon);
     setColor(space.color || CANONICAL_SPACE_COLORS[0]);
     setMenuOpenId(null);
   };
@@ -67,6 +97,7 @@ export default function SplashOverlay() {
     setCreating(false);
     setEditingSpace(null);
     setName("");
+    setCustomEmoji("");
   };
 
   const handleSave = async () => {
@@ -92,20 +123,46 @@ export default function SplashOverlay() {
     await deleteSpace(space.id);
   };
 
+  const handleMoveSpace = async (index: number, delta: -1 | 1) => {
+    const next = moveItemByDelta(spaces, index, delta);
+    if (next === spaces) return;
+    await reorderSpaces(next.map((s) => s.id));
+  };
+
   const showForm = creating || editingSpace !== null;
 
   return (
     <div className="fixed inset-0 z-50 flex flex-col items-center overflow-y-auto bg-[#191918] text-[#EAE9E4]">
       <Wallpaper splash />
 
-      {/* Top-right Settings gear */}
+      {/* Top-right Reorder + Settings actions */}
       <div
-        className="relative z-20 flex w-full max-w-4xl items-center justify-end px-6"
+        className="relative z-20 flex w-full max-w-4xl items-center justify-end gap-2 px-6"
         style={{
           paddingTop: "max(1.25rem, env(safe-area-inset-top))",
           paddingRight: "max(1.5rem, env(safe-area-inset-right))",
         }}
       >
+        {spaces.length > 1 && (
+          <button
+            type="button"
+            onClick={() => {
+              setReordering((v) => !v);
+              setMenuOpenId(null);
+            }}
+            aria-pressed={reordering}
+            aria-label={reordering ? "Done reordering spaces" : "Reorder spaces"}
+            title={reordering ? "Done reordering" : "Reorder spaces"}
+            className={`flex h-10 items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold backdrop-blur transition ${
+              reordering
+                ? "border-[#A5B4FC] bg-[#4F46E5] text-white"
+                : "border-white/10 bg-[#202020]/80 text-[#EAE9E4]/80 hover:border-white/25 hover:bg-[#2A2A28] hover:text-white"
+            }`}
+          >
+            {reordering ? <Check size={15} /> : <ArrowUpDown size={15} />}
+            <span>{reordering ? "Done" : "Reorder"}</span>
+          </button>
+        )}
         <button
           type="button"
           onClick={() => setSettingsOpen(true)}
@@ -133,8 +190,9 @@ export default function SplashOverlay() {
           </div>
           <AnimatedTitle text={settings.appName || "MyVault"} />
           <p className="fade-up mt-4 max-w-md text-balance text-sm text-[#9F9E96]" style={{ animationDelay: "0.3s" }}>
-            Pick a space to jump into, or create a new one. Everything you write stays neatly
-            organized, searchable, and yours.
+            {reordering
+              ? "Use the arrow buttons on each space card to set your preferred order."
+              : "Pick a space to jump into, or create a new one. Everything you write stays neatly organized, searchable, and yours."}
           </p>
         </div>
 
@@ -143,13 +201,18 @@ export default function SplashOverlay() {
             {spaces.map((space, i) => (
               <div
                 key={space.id}
-                className="pop-in group relative flex flex-col rounded-2xl border border-white/10 bg-[#202020]/85 backdrop-blur transition hover:-translate-y-0.5 hover:border-white/25 hover:bg-[#262624]"
-                style={{ animationDelay: `${0.45 + i * 0.05}s` }}
+                className={`pop-in group relative flex flex-col rounded-2xl border bg-[#202020]/85 backdrop-blur transition ${
+                  reordering
+                    ? "border-[#A5B4FC]/45"
+                    : "border-white/10 hover:-translate-y-0.5 hover:border-white/25 hover:bg-[#262624]"
+                }`}
+                style={{ animationDelay: `${0.45 + Math.min(i, 6) * 0.05}s` }}
               >
                 <button
                   type="button"
+                  disabled={reordering}
                   onClick={() => enter(space.id)}
-                  className="flex flex-1 flex-col items-start gap-2.5 p-4 text-left"
+                  className="flex flex-1 flex-col items-start gap-2.5 p-4 text-left disabled:cursor-default"
                 >
                   <span
                     className="flex h-10 w-10 items-center justify-center rounded-xl text-xl"
@@ -163,52 +226,77 @@ export default function SplashOverlay() {
                   </span>
                 </button>
 
-                {/* Per-card ⋯ menu button */}
-                <button
-                  type="button"
-                  aria-label={`Manage ${space.name} space`}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setMenuOpenId((prev) => (prev === space.id ? null : space.id));
-                  }}
-                  className="absolute right-2.5 top-2.5 flex h-7 w-7 items-center justify-center rounded-lg text-[#9F9E96] transition hover:bg-white/10 hover:text-white"
-                >
-                  <MoreHorizontal size={15} />
-                </button>
-
-                {menuOpenId === space.id && (
-                  <div className="absolute right-2.5 top-10 z-30 w-36 rounded-xl border border-white/15 bg-[#242422] p-1 shadow-xl">
+                {reordering ? (
+                  <div className="flex items-center justify-end gap-1 border-t border-white/10 px-2.5 py-1.5">
                     <button
                       type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        openEdit(space);
-                      }}
-                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-[#EAE9E4] hover:bg-white/10"
+                      disabled={i === 0}
+                      onClick={() => void handleMoveSpace(i, -1)}
+                      aria-label={`Move ${space.name} earlier`}
+                      className="flex h-9 w-9 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-[#EAE9E4] hover:bg-white/15 disabled:opacity-30"
                     >
-                      <Pencil size={12} /> Edit space
+                      <ArrowUp size={15} />
                     </button>
                     <button
                       type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        void handleDelete(space);
-                      }}
-                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-[#FCA5A5] hover:bg-red-500/15"
+                      disabled={i === spaces.length - 1}
+                      onClick={() => void handleMoveSpace(i, 1)}
+                      aria-label={`Move ${space.name} later`}
+                      className="flex h-9 w-9 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-[#EAE9E4] hover:bg-white/15 disabled:opacity-30"
                     >
-                      <Trash2 size={12} /> Delete
+                      <ArrowDown size={15} />
                     </button>
                   </div>
+                ) : (
+                  <>
+                    {/* Per-card ⋯ menu button */}
+                    <button
+                      type="button"
+                      aria-label={`Manage ${space.name} space`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setMenuOpenId((prev) => (prev === space.id ? null : space.id));
+                      }}
+                      className="absolute right-2.5 top-2.5 flex h-7 w-7 items-center justify-center rounded-lg text-[#9F9E96] transition hover:bg-white/10 hover:text-white"
+                    >
+                      <MoreHorizontal size={15} />
+                    </button>
+
+                    {menuOpenId === space.id && (
+                      <div className="absolute right-2.5 top-10 z-30 w-36 rounded-xl border border-white/15 bg-[#242422] p-1 shadow-xl">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openEdit(space);
+                          }}
+                          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-[#EAE9E4] hover:bg-white/10"
+                        >
+                          <Pencil size={12} /> Edit space
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void handleDelete(space);
+                          }}
+                          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-[#FCA5A5] hover:bg-red-500/15"
+                        >
+                          <Trash2 size={12} /> Delete
+                        </button>
+                      </div>
+                    )}
+                  </>
                 )}
               </div>
             ))}
 
-            {!showForm && (
+            {!showForm && !reordering && (
               <button
                 type="button"
                 onClick={openCreate}
                 className="pop-in flex min-h-[124px] flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-white/25 text-[#9F9E96] transition hover:border-[#A5B4FC]/70 hover:text-[#EAE9E4]"
-                style={{ animationDelay: `${0.45 + spaces.length * 0.05}s` }}
+                style={{ animationDelay: `${0.45 + Math.min(spaces.length, 6) * 0.05}s` }}
               >
                 <Plus size={20} />
                 <span className="text-sm font-medium">New space</span>
@@ -234,24 +322,47 @@ export default function SplashOverlay() {
                   <button
                     key={ic}
                     type="button"
-                    onClick={() => setIcon(ic)}
+                    onClick={() => {
+                      setIcon(ic);
+                      setCustomEmoji("");
+                    }}
                     className={`flex h-8 w-8 items-center justify-center rounded-lg text-base ${icon === ic ? "bg-[#4F46E5]/30 ring-2 ring-[#A5B4FC]" : "bg-white/5 hover:bg-white/10"}`}
                   >
                     {ic}
                   </button>
                 ))}
+                <input
+                  value={customEmoji}
+                  aria-label="Custom single emoji icon"
+                  placeholder="✨"
+                  onChange={(e) => {
+                    const raw = e.target.value;
+                    setCustomEmoji(raw);
+                    if (isSingleGraphemeEmoji(raw)) {
+                      setIcon(raw.trim());
+                    }
+                  }}
+                  className={`h-8 w-14 rounded-lg border bg-[#191918] text-center text-base outline-none ${
+                    customEmoji && !isSingleGraphemeEmoji(customEmoji)
+                      ? "border-red-400 text-red-300"
+                      : !ICON_CHOICES.includes(icon)
+                        ? "border-[#A5B4FC] ring-2 ring-[#A5B4FC]/60"
+                        : "border-white/15 text-[#EAE9E4]"
+                  }`}
+                  title="Type any single emoji"
+                />
               </div>
-              <div className="mt-3 flex flex-wrap items-center gap-2">
-                {CANONICAL_SPACE_COLORS.map((c) => (
-                  <button
-                    key={c}
-                    type="button"
-                    aria-label={`Space color ${c}`}
-                    onClick={() => setColor(c)}
-                    className={`h-6 w-6 rounded-full ${color === c ? "ring-2 ring-white ring-offset-2 ring-offset-[#191918]" : ""}`}
-                    style={{ background: c }}
-                  />
-                ))}
+              {customEmoji && !isSingleGraphemeEmoji(customEmoji) && (
+                <p className="mt-1 text-[11px] text-red-300">Enter a single emoji icon.</p>
+              )}
+              <div className="mt-3">
+                <ColorPickerField
+                  value={color}
+                  swatches={CANONICAL_SPACE_COLORS}
+                  onChange={setColor}
+                  labelPrefix="Space color"
+                  darkSurface
+                />
               </div>
               <div className="mt-4 flex justify-end gap-2">
                 <button

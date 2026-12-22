@@ -190,8 +190,9 @@ mark {
 }
 .md-body code {
   background: color-mix(in srgb, var(--accent) 12%, transparent);
-  padding: 0.1em 0.4em;
-  border-radius: 0.3em;
+  padding: 0.14em 0.44em;
+  margin: 0 0.12em;
+  border-radius: 0.35em;
   font-size: 0.9em;
 }
 .md-body pre {
