@@ -11,6 +11,22 @@ import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+data class MediaUsageRef(
+    val entryId: String,
+    val entryTitle: String,
+    val spaceName: String,
+    val isCover: Boolean,
+    val isInline: Boolean,
+) {
+    val roleLabel: String
+        get() =
+            when {
+                isCover && isInline -> "Cover & inline"
+                isCover -> "Cover"
+                else -> "Inline"
+            }
+}
+
 data class StoredMediaItem(
     val fileName: String,
     val uri: String,
@@ -18,6 +34,8 @@ data class StoredMediaItem(
     val lastModified: Long,
     val inUse: Boolean,
     val usageLabel: String,
+    val usedAsWallpaper: Boolean = false,
+    val usages: List<MediaUsageRef> = emptyList(),
 )
 
 /** Selected images are copied immediately; document-picker grants need not survive a reboot. */
@@ -25,10 +43,82 @@ class MediaFiles(private val context: Context) {
     companion object {
         private const val MAX_IMAGE_BYTES = 12 * 1024 * 1024
 
-        private val markdownImageRegex = Regex("""!\[[^]]*]\(([^)\s]+)(?:\s+"[^"]*")?\)""")
+        private val markdownImageRegex =
+            Regex("""!\[[^\]]*]\(\s*<?([^)\s>]+)>?(?:\s+["'][^"']*["'])?\s*\)""")
 
         fun extractMarkdownImageReferences(content: String): Set<String> =
-            markdownImageRegex.findAll(content).map { it.groupValues[1].trim() }.filter { it.isNotEmpty() }.toSet()
+            markdownImageRegex
+                .findAll(content)
+                .map { it.groupValues[1].trim() }
+                .filter { it.isNotEmpty() }
+                .toSet()
+
+        fun buildStoredMediaItem(
+            fileName: String,
+            uriStr: String,
+            absPath: String,
+            sizeBytes: Long,
+            lastModified: Long,
+            wallpaperUri: String?,
+            entries: List<EntryEntity>,
+            spaceNames: Map<String, String>,
+            precomputedInlineRefs: Map<String, Set<String>>? = null,
+        ): StoredMediaItem {
+            val usedAsWallpaper =
+                !wallpaperUri.isNullOrBlank() && (wallpaperUri == uriStr || wallpaperUri == absPath)
+            val usages =
+                entries
+                    .mapNotNull { entry ->
+                        val isCover =
+                            entry.coverImagePath == uriStr || entry.coverImagePath == absPath
+                        val inlineRefs =
+                            precomputedInlineRefs?.get(entry.id)
+                                ?: extractMarkdownImageReferences(entry.content)
+                        val isInline = inlineRefs.any { it == uriStr || it == absPath }
+                        if (!isCover && !isInline) {
+                            null
+                        } else {
+                            MediaUsageRef(
+                                entryId = entry.id,
+                                entryTitle = entry.title.ifBlank { "Untitled entry" },
+                                spaceName = spaceNames[entry.spaceId]?.ifBlank { null } ?: "Vault",
+                                isCover = isCover,
+                                isInline = isInline,
+                            )
+                        }
+                    }
+                    .sortedWith(
+                        compareBy<MediaUsageRef> { it.entryTitle.lowercase() }
+                            .thenBy { it.entryId }
+                    )
+            val inUse = usedAsWallpaper || usages.isNotEmpty()
+            val label =
+                when {
+                    !inUse -> "Unused"
+                    usedAsWallpaper && usages.isEmpty() -> "Wallpaper"
+                    usedAsWallpaper ->
+                        "Wallpaper · ${usages.size} ${if (usages.size == 1) "entry" else "entries"}"
+                    usages.size == 1 -> {
+                        val single = usages.first()
+                        when {
+                            single.isCover && single.isInline -> "Cover & note"
+                            single.isCover -> "Cover"
+                            else -> "In note"
+                        }
+                    }
+                    else -> "Used in ${usages.size} entries"
+                }
+            return StoredMediaItem(
+                fileName = fileName,
+                uri = uriStr,
+                sizeBytes = sizeBytes,
+                lastModified = lastModified,
+                inUse = inUse,
+                usageLabel = label,
+                usedAsWallpaper = usedAsWallpaper,
+                usages = usages,
+            )
+        }
 
         fun formatFileSize(bytes: Long): String {
             if (bytes <= 0L) return "0 B"
@@ -168,33 +258,28 @@ class MediaFiles(private val context: Context) {
         }
 
     suspend fun listStoredMedia(
-        coverAndWallpaperRefs: Set<String>,
-        markdownRefs: Set<String>,
+        wallpaperUri: String?,
+        entries: List<EntryEntity>,
+        spaceNames: Map<String, String>,
     ): List<StoredMediaItem> =
         withContext(Dispatchers.IO) {
             val files = imageDir.listFiles()?.filter { it.isFile } ?: emptyList()
+            val precomputedInlineRefs =
+                entries.associate { entry ->
+                    entry.id to extractMarkdownImageReferences(entry.content)
+                }
             files
                 .map { file ->
-                    val uriStr = Uri.fromFile(file).toString()
-                    val absPath = file.absolutePath
-                    val isCoverOrWallpaper =
-                        coverAndWallpaperRefs.any { it == uriStr || it == absPath }
-                    val isInNote = markdownRefs.any { it == uriStr || it == absPath }
-                    val inUse = isCoverOrWallpaper || isInNote
-                    val label =
-                        when {
-                            isCoverOrWallpaper && isInNote -> "Cover & note"
-                            isCoverOrWallpaper -> "Cover / wallpaper"
-                            isInNote -> "In note"
-                            else -> "Unused"
-                        }
-                    StoredMediaItem(
+                    buildStoredMediaItem(
                         fileName = file.name,
-                        uri = uriStr,
+                        uriStr = Uri.fromFile(file).toString(),
+                        absPath = file.absolutePath,
                         sizeBytes = file.length(),
                         lastModified = file.lastModified(),
-                        inUse = inUse,
-                        usageLabel = label,
+                        wallpaperUri = wallpaperUri,
+                        entries = entries,
+                        spaceNames = spaceNames,
+                        precomputedInlineRefs = precomputedInlineRefs,
                     )
                 }
                 .sortedWith(compareBy<StoredMediaItem> { it.inUse }.thenByDescending { it.lastModified })

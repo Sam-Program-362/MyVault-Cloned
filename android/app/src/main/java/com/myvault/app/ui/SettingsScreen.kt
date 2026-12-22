@@ -106,6 +106,7 @@ fun SettingsScreen(
     onDeleteStoredMedia: (StoredMediaItem) -> Unit = {},
     onCleanupUnusedMedia: () -> Unit = {},
     onRefreshStorage: () -> Unit = {},
+    onOpenEntry: (String) -> Unit = {},
 ) {
     var tab by rememberSaveable { mutableStateOf(0) }
     var deleting by remember { mutableStateOf<TagEntity?>(null) }
@@ -277,6 +278,7 @@ fun SettingsScreen(
                                             items = storedMedia,
                                             onDeleteItem = onDeleteStoredMedia,
                                             onCleanupUnused = onCleanupUnusedMedia,
+                                            onOpenEntry = onOpenEntry,
                                         )
                                     }
                                 }

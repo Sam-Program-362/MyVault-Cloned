@@ -21,6 +21,7 @@ import com.myvault.app.data.AppSettings
 import com.myvault.app.data.EntryEntity
 import com.myvault.app.data.EntryTagCrossRef
 import com.myvault.app.data.SpaceEntity
+import com.myvault.app.data.MediaUsageRef
 import com.myvault.app.data.StoredMediaItem
 import com.myvault.app.data.TagEntity
 import com.myvault.app.ui.editor.EditorSaveState
@@ -402,8 +403,28 @@ class VisualSnapshotTest {
     }
 
     private val sampleStoredMedia = listOf(
-        StoredMediaItem("cover-hero.jpg", "file:///tmp/cover.jpg", 1_450_000L, 300L, true, "Cover / wallpaper"),
-        StoredMediaItem("architecture-diagram.png", "file:///tmp/diag.png", 620_000L, 200L, true, "In note"),
+        StoredMediaItem(
+            fileName = "cover-hero.jpg",
+            uri = "file:///tmp/cover.jpg",
+            sizeBytes = 1_450_000L,
+            lastModified = 300L,
+            inUse = true,
+            usageLabel = "Wallpaper · 1 entry",
+            usedAsWallpaper = true,
+            usages = listOf(MediaUsageRef("e1", "Release Plan", "Projects", isCover = true, isInline = false)),
+        ),
+        StoredMediaItem(
+            fileName = "architecture-diagram.png",
+            uri = "file:///tmp/diag.png",
+            sizeBytes = 620_000L,
+            lastModified = 200L,
+            inUse = true,
+            usageLabel = "Used in 2 entries",
+            usages = listOf(
+                MediaUsageRef("e2", "System Architecture", "Projects", isCover = false, isInline = true),
+                MediaUsageRef("e3", "Onboarding Notes", "Team", isCover = false, isInline = true),
+            ),
+        ),
         StoredMediaItem("old-screenshot-01.jpg", "file:///tmp/old1.jpg", 1_120_000L, 100L, false, "Unused"),
         StoredMediaItem("old-cover-draft.png", "file:///tmp/old2.png", 740_000L, 50L, false, "Unused"),
     )
