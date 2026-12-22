@@ -364,19 +364,11 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             runCatching {
                 val allEntries = entriesDao.getAll()
-                val currentSettings = settings.value
-                val coverAndWallpaper =
-                    buildSet {
-                        currentSettings.wallpaperUri?.takeIf { it.isNotBlank() }?.let(::add)
-                        allEntries.mapNotNull { it.coverImagePath }.forEach(::add)
-                    }
-                val markdownRefs =
-                    buildSet {
-                        allEntries.forEach { entry ->
-                            addAll(MediaFiles.extractMarkdownImageReferences(entry.content))
-                        }
-                    }
-                mutableStoredMedia.value = app.media.listStoredMedia(coverAndWallpaper, markdownRefs)
+                val allSpaces = spacesDao.getAll()
+                val spaceNames = allSpaces.associate { it.id to it.name }
+                val wallpaperUri = settings.value.wallpaperUri?.takeIf { it.isNotBlank() }
+                mutableStoredMedia.value =
+                    app.media.listStoredMedia(wallpaperUri, allEntries, spaceNames)
             }
         }
     }

@@ -2,6 +2,7 @@ package com.myvault.app.ui
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,12 +14,16 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.PhotoLibrary
+import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -40,12 +45,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.SubcomposeAsyncImage
 import com.myvault.app.data.MediaFiles
+import com.myvault.app.data.MediaUsageRef
 import com.myvault.app.data.StoredMediaItem
 
 @Composable
@@ -54,7 +61,9 @@ fun StorageSettingsPanel(
     onDeleteItem: (StoredMediaItem) -> Unit,
     onCleanupUnused: () -> Unit,
     modifier: Modifier = Modifier,
+    onOpenEntry: (String) -> Unit = {},
 ) {
+    var inspectingItem by remember { mutableStateOf<StoredMediaItem?>(null) }
     var confirmDeleteItem by remember { mutableStateOf<StoredMediaItem?>(null) }
     val totalBytes = remember(items) { items.sumOf { it.sizeBytes } }
     val inUseItems = remember(items) { items.filter { it.inUse } }
@@ -163,7 +172,7 @@ fun StorageSettingsPanel(
 
         Text(
             text =
-                "Images added as covers, wallpapers, or note attachments are copied privately into MyVault so they remain safe even if deleted from your gallery.",
+                "Images added as covers, wallpapers, or note attachments are copied privately into MyVault. Tap any image to inspect where it is used.",
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             fontSize = 12.5.sp,
             lineHeight = 18.sp,
@@ -214,6 +223,7 @@ fun StorageSettingsPanel(
                         item = item,
                         primaryBadgeFg = primaryBadgeFg,
                         unusedBadgeFg = unusedBadgeFg,
+                        onInspectClick = { inspectingItem = item },
                         onDeleteClick = {
                             if (item.inUse) confirmDeleteItem = item else onDeleteItem(item)
                         },
@@ -223,30 +233,312 @@ fun StorageSettingsPanel(
         }
     }
 
-    confirmDeleteItem?.let { item ->
-        AlertDialog(
-            onDismissRequest = { confirmDeleteItem = null },
-            title = { Text("Delete image in use?") },
-            text = {
-                Text(
-                    "This image is currently referenced (${item.usageLabel.lowercase()}). Deleting it will remove the file permanently from private app storage."
-                )
+    inspectingItem?.let { item ->
+        ImageUsageDetailsDialog(
+            item = item,
+            primaryBadgeFg = primaryBadgeFg,
+            unusedBadgeFg = unusedBadgeFg,
+            onDismiss = { inspectingItem = null },
+            onOpenEntry = { entryId ->
+                inspectingItem = null
+                onOpenEntry(entryId)
             },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        confirmDeleteItem = null
-                        onDeleteItem(item)
-                    }
-                ) {
-                    Text("Delete", color = MaterialTheme.colorScheme.error)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirmDeleteItem = null }) { Text("Cancel") }
+            onRequestDelete = {
+                inspectingItem = null
+                if (item.inUse) confirmDeleteItem = item else onDeleteItem(item)
             },
         )
     }
+
+    confirmDeleteItem?.let { item ->
+        DeleteInUseImageDialog(
+            item = item,
+            onDismiss = { confirmDeleteItem = null },
+            onConfirmDelete = {
+                confirmDeleteItem = null
+                onDeleteItem(item)
+            },
+        )
+    }
+}
+
+@Composable
+private fun ImageUsageDetailsDialog(
+    item: StoredMediaItem,
+    primaryBadgeFg: Color,
+    unusedBadgeFg: Color,
+    onDismiss: () -> Unit,
+    onOpenEntry: (String) -> Unit,
+    onRequestDelete: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = item.fileName,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Box(
+                    modifier =
+                        Modifier.fillMaxWidth()
+                            .height(150.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    SubcomposeAsyncImage(
+                        model = remember(item.uri) { MediaFiles.displayModel(item.uri) },
+                        contentDescription = item.fileName,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxWidth().height(150.dp).clip(RoundedCornerShape(10.dp)),
+                        error = {
+                            Icon(
+                                imageVector = Icons.Rounded.Image,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                                modifier = Modifier.size(32.dp),
+                            )
+                        },
+                    )
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    val badgeBg =
+                        if (item.inUse) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+                        else Color(0xFFD97706).copy(alpha = 0.14f)
+                    val badgeFg = if (item.inUse) primaryBadgeFg else unusedBadgeFg
+                    Surface(shape = RoundedCornerShape(5.dp), color = badgeBg) {
+                        Text(
+                            text = item.usageLabel,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = badgeFg,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                        )
+                    }
+                    Text(
+                        text = MediaFiles.formatFileSize(item.sizeBytes),
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+
+                if (item.usedAsWallpaper) {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(8.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Wallpaper,
+                                contentDescription = null,
+                                tint = primaryBadgeFg,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Text(
+                                text = "Used as app background wallpaper",
+                                fontSize = 12.5.sp,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                    }
+                }
+
+                if (item.usages.isNotEmpty()) {
+                    Text(
+                        text = "Referenced in ${item.usages.size} ${if (item.usages.size == 1) "entry" else "entries"}",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        item.usages.forEach { usage ->
+                            UsageEntryRow(
+                                usage = usage,
+                                primaryBadgeFg = primaryBadgeFg,
+                                onClick = { onOpenEntry(usage.entryId) },
+                            )
+                        }
+                    }
+                } else if (!item.usedAsWallpaper) {
+                    Text(
+                        text = "Not referenced by any entry or wallpaper. Safe to delete.",
+                        fontSize = 12.5.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        lineHeight = 18.sp,
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text("Close")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onRequestDelete, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text("Delete", color = MaterialTheme.colorScheme.error)
+            }
+        },
+    )
+}
+
+@Composable
+private fun UsageEntryRow(
+    usage: MediaUsageRef,
+    primaryBadgeFg: Color,
+    onClick: () -> Unit,
+) {
+    Surface(
+        modifier =
+            Modifier.fillMaxWidth()
+                .clip(RoundedCornerShape(8.dp))
+                .clickable(role = Role.Button, onClick = onClick),
+        shape = RoundedCornerShape(8.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.14f)),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = usage.entryTitle,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = usage.spaceName,
+                        fontSize = 11.5.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(4.dp),
+                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+                    ) {
+                        Text(
+                            text = usage.roleLabel,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = primaryBadgeFg,
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                        )
+                    }
+                }
+            }
+            Icon(
+                imageVector = Icons.Rounded.ChevronRight,
+                contentDescription = "Open ${usage.entryTitle}",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun DeleteInUseImageDialog(
+    item: StoredMediaItem,
+    onDismiss: () -> Unit,
+    onConfirmDelete: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Delete image in use?") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (item.usedAsWallpaper || item.usages.isNotEmpty()) {
+                    Text(
+                        text = "This image is currently used in:",
+                        fontSize = 13.sp,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        if (item.usedAsWallpaper) {
+                            Text(
+                                text = "• App background wallpaper",
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                        item.usages.take(5).forEach { usage ->
+                            Text(
+                                text = "• ${usage.entryTitle} (${usage.roleLabel})",
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        if (item.usages.size > 5) {
+                            Text(
+                                text = "• …and ${item.usages.size - 5} more entries",
+                                fontSize = 12.5.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    Text(
+                        text =
+                            "Deleting it permanently removes the file from private app storage and leaves broken image links in those places.",
+                        fontSize = 12.5.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        lineHeight = 18.sp,
+                    )
+                } else {
+                    Text(
+                        "This image is currently referenced (${item.usageLabel.lowercase()}). Deleting it will remove the file permanently from private app storage."
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = onConfirmDelete,
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) {
+                Text("Delete", color = MaterialTheme.colorScheme.error)
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) {
+                Text("Cancel")
+            }
+        },
+    )
 }
 
 @Composable
@@ -277,8 +569,7 @@ private fun StorageMetricCell(
                 text = value,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.Bold,
-                color =
-                    highlightColor ?: MaterialTheme.colorScheme.onSurface,
+                color = highlightColor ?: MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -298,10 +589,25 @@ private fun StoredMediaRow(
     item: StoredMediaItem,
     primaryBadgeFg: Color,
     unusedBadgeFg: Color,
+    onInspectClick: () -> Unit,
     onDeleteClick: () -> Unit,
 ) {
+    val usagePreview =
+        remember(item.usages, item.usedAsWallpaper) {
+            when {
+                item.usages.isNotEmpty() -> {
+                    val first = item.usages.first().entryTitle
+                    if (item.usages.size == 1) first else "$first +${item.usages.size - 1} more"
+                }
+                item.usedAsWallpaper -> "App background wallpaper"
+                else -> null
+            }
+        }
     Surface(
-        modifier = Modifier.fillMaxWidth(),
+        modifier =
+            Modifier.fillMaxWidth()
+                .clip(RoundedCornerShape(10.dp))
+                .clickable(role = Role.Button, onClick = onInspectClick),
         shape = RoundedCornerShape(10.dp),
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.16f)),
@@ -352,8 +658,7 @@ private fun StoredMediaRow(
                     val badgeBg =
                         if (item.inUse) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
                         else Color(0xFFD97706).copy(alpha = 0.14f)
-                    val badgeFg =
-                        if (item.inUse) primaryBadgeFg else unusedBadgeFg
+                    val badgeFg = if (item.inUse) primaryBadgeFg else unusedBadgeFg
                     Surface(shape = RoundedCornerShape(5.dp), color = badgeBg) {
                         Text(
                             text = item.usageLabel,
@@ -367,6 +672,15 @@ private fun StoredMediaRow(
                         text = MediaFiles.formatFileSize(item.sizeBytes),
                         fontSize = 11.5.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (usagePreview != null) {
+                    Text(
+                        text = usagePreview,
+                        fontSize = 11.5.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
