@@ -100,6 +100,7 @@ fun SettingsScreen(
     onDeleteTag: (TagEntity) -> Unit,
     onExport: () -> Unit,
     onImport: () -> Unit,
+    onExportZip: () -> Unit = onExport,
     visible: Boolean = true,
     spaces: List<SpaceEntity> = emptyList(),
     storedMedia: List<StoredMediaItem> = emptyList(),
@@ -248,27 +249,43 @@ fun SettingsScreen(
                                         )
                                     2 -> {
                                         SettingsCard(
-                                            "Export everything",
-                                            "Save a JSON backup of spaces, entries, tags and settings. Local covers and wallpaper are embedded in the file.",
+                                            "Export backup",
+                                            "Save a full ZIP archive with covers, wallpaper, and inline note images, or a lightweight data-only JSON backup.",
                                         ) {
-                                            Button(onClick = onExport) {
-                                                Icon(Icons.Default.Download, null)
-                                                Spacer(Modifier.width(8.dp))
-                                                Text("Export JSON")
+                                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                Button(
+                                                    onClick = onExportZip,
+                                                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                                                ) {
+                                                    Icon(Icons.Default.Download, null)
+                                                    Spacer(Modifier.width(8.dp))
+                                                    Text("Full Backup (.zip)")
+                                                }
+                                                OutlinedButton(
+                                                    onClick = onExport,
+                                                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                                                ) {
+                                                    Icon(Icons.Default.Download, null)
+                                                    Spacer(Modifier.width(8.dp))
+                                                    Text("Data Only (.json)")
+                                                }
                                             }
                                         }
                                         SettingsCard(
-                                            "Import from JSON",
-                                            "Import merges spaces and tags by name and adds entries. Existing entries are not deleted. You can choose whether to restore appearance settings.",
+                                            "Import backup",
+                                            "Choose a .json or .zip backup. Spaces and tags merge by name, entries are added without deleting existing data, and bundled images restore automatically.",
                                         ) {
-                                            OutlinedButton(onClick = onImport) {
+                                            OutlinedButton(
+                                                onClick = onImport,
+                                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                                            ) {
                                                 Icon(Icons.Default.Upload, null)
                                                 Spacer(Modifier.width(8.dp))
-                                                Text("Choose JSON file")
+                                                Text("Choose backup file")
                                             }
                                         }
                                         Text(
-                                            "Backups can contain personal notes and images. Store them somewhere you trust. External image links from older or web backups may need to be re-selected.",
+                                            "Backups can contain personal notes and images. Store them somewhere you trust.",
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             fontSize = 13.sp,
                                         )

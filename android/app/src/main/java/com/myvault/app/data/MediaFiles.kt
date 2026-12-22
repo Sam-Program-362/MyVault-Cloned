@@ -257,6 +257,76 @@ class MediaFiles(private val context: Context) {
             }
         }
 
+    /**
+     * Reads a local image stored inside private app storage for bundling in a ZIP backup.
+     * Returns null for non-local URLs, missing files, or invalid images without throwing.
+     */
+    suspend fun readLocalImageForArchive(reference: String?): Pair<String, ByteArray>? =
+        withContext(Dispatchers.IO) {
+            if (reference.isNullOrBlank()) return@withContext null
+            if (reference.startsWith("data:", ignoreCase = true)) {
+                return@withContext runCatching {
+                    val (mime, bytes) = decodeDataImage(reference)
+                    val ext = MimeTypeMap.getSingleton().getExtensionFromMimeType(mime) ?: "img"
+                    "${UUID.randomUUID()}.$ext" to bytes
+                }.getOrNull()
+            }
+            val uri = Uri.parse(reference)
+            val canonicalRoot = imageDir.canonicalFile.path
+            val localFile: File? =
+                when (uri.scheme?.lowercase()) {
+                    "file" -> uri.path?.let(::File)?.canonicalFile
+                    null -> if (reference.startsWith("/")) File(reference).canonicalFile else null
+                    else -> null
+                }
+            if (localFile == null || !localFile.path.startsWith(canonicalRoot + File.separator) || !localFile.isFile) {
+                return@withContext null
+            }
+            runCatching {
+                val bytes = localFile.inputStream().use { readLimited(it) }
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching null
+                localFile.name to bytes
+            }.getOrNull()
+        }
+
+    /**
+     * Validates and writes raw image bytes restored from a ZIP backup into app-private storage.
+     */
+    suspend fun saveRestoredImageBytes(
+        bytes: ByteArray,
+        hintName: String,
+        created: MutableList<File>,
+    ): String =
+        withContext(Dispatchers.IO) {
+            require(bytes.isNotEmpty() && bytes.size <= MAX_IMAGE_BYTES) {
+                "An image exceeds the 12 MB limit or is empty."
+            }
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            require(bounds.outWidth > 0 && bounds.outHeight > 0) {
+                "The backup contains an unsupported image."
+            }
+            val mime =
+                bounds.outMimeType
+                    ?: MimeTypeMap.getSingleton()
+                        .getMimeTypeFromExtension(hintName.substringAfterLast('.', "").lowercase())
+                    ?: "image/jpeg"
+            require(mime.startsWith("image/")) {
+                "The backup contains an unsupported image."
+            }
+            val file = newFile(mime)
+            try {
+                file.writeBytes(bytes)
+                created.add(file)
+                Uri.fromFile(file).toString()
+            } catch (error: Exception) {
+                file.delete()
+                throw error
+            }
+        }
+
     suspend fun listStoredMedia(
         wallpaperUri: String?,
         entries: List<EntryEntity>,
