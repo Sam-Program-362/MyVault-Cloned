@@ -3,6 +3,7 @@
 import { useCallback, useRef, useState } from "react";
 import {
   Check,
+  ChevronRight,
   Download,
   HardDrive,
   ImagePlus,
@@ -17,9 +18,11 @@ import {
 } from "lucide-react";
 import { useAppData } from "@/context/AppDataContext";
 import { api } from "@/lib/api";
+import { sanitizeSafeUrl } from "@/lib/security";
 import { accessibleTagChipColors } from "@/lib/colorContrast";
 import { formatBytes } from "@/lib/imageValidation";
-import type { AppSettings, StorageSummary } from "@/lib/types";
+import type { AppSettings, StorageSummary, StoredMediaAsset } from "@/lib/types";
+import ColorPickerField from "@/components/ColorPickerField";
 
 const ACCENTS = ["#6366f1", "#ec4899", "#f59e0b", "#10b981", "#06b6d4", "#8b5cf6", "#ef4444", "#0ea5e9"];
 const FONT_SIZES: { value: AppSettings["fontSize"]; label: string }[] = [
@@ -37,7 +40,7 @@ const RADII: { value: AppSettings["radius"]; label: string }[] = [
 ];
 
 export default function SettingsPanel({ onClose }: { onClose: () => void }) {
-  const { isDark, settings, updateSettings, spaces, tags, refreshTags } = useAppData();
+  const { isDark, settings, updateSettings, spaces, tags, refreshTags, requestOpenEntry } = useAppData();
   const spaceNameById = new Map(spaces.map((s) => [s.id, s.name]));
   const [appName, setAppName] = useState(settings?.appName ?? "MyVault");
   const [uploadingWallpaper, setUploadingWallpaper] = useState(false);
@@ -49,6 +52,9 @@ export default function SettingsPanel({ onClose }: { onClose: () => void }) {
   const [loadingStorage, setLoadingStorage] = useState(false);
   const [cleaningStorage, setCleaningStorage] = useState(false);
   const [cleanupNotice, setCleanupNotice] = useState<string | null>(null);
+  const [inspectingAsset, setInspectingAsset] = useState<StoredMediaAsset | null>(null);
+  const [confirmDeleteAsset, setConfirmDeleteAsset] = useState<StoredMediaAsset | null>(null);
+  const [deletingAssetId, setDeletingAssetId] = useState<string | null>(null);
   const wallpaperInputRef = useRef<HTMLInputElement>(null);
   const importInputRef = useRef<HTMLInputElement>(null);
 
@@ -139,6 +145,20 @@ export default function SettingsPanel({ onClose }: { onClose: () => void }) {
     }
   };
 
+  const handleDeleteAsset = async (asset: StoredMediaAsset) => {
+    setDeletingAssetId(asset.id);
+    try {
+      await api.storage.remove(asset.id);
+      setConfirmDeleteAsset(null);
+      setInspectingAsset(null);
+      await loadStorage();
+    } catch (err) {
+      alert(err instanceof Error ? err.message : "Couldn’t delete this image.");
+    } finally {
+      setDeletingAssetId(null);
+    }
+  };
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
       <div className="pop-in ui-radius flex max-h-[85vh] w-full max-w-xl min-w-0 flex-col overflow-hidden bg-white shadow-2xl dark:bg-neutral-900">
@@ -199,23 +219,14 @@ export default function SettingsPanel({ onClose }: { onClose: () => void }) {
 
               <div>
                 <label className="text-xs font-semibold uppercase tracking-wide text-neutral-400">Accent color</label>
-                <div className="mt-2 flex flex-wrap gap-2">
-                  {ACCENTS.map((c) => (
-                    <button
-                      key={c}
-                      aria-label={`Accent color ${c}`}
-                      aria-pressed={settings.accent === c}
-                      onClick={() => updateSettings({ accent: c })}
-                      className={`h-8 w-8 rounded-full ${settings.accent === c ? "ring-2 ring-offset-2 ring-neutral-500" : ""}`}
-                      style={{ background: c }}
-                    />
-                  ))}
-                  <input
-                    type="color"
-                    aria-label="Custom accent color"
+                <div className="mt-2">
+                  <ColorPickerField
                     value={settings.accent}
-                    onChange={(e) => updateSettings({ accent: e.target.value })}
-                    className="h-8 w-8 cursor-pointer rounded-full border-none bg-transparent"
+                    swatches={ACCENTS}
+                    onChange={() => {}}
+                    onApply={(c) => void updateSettings({ accent: c })}
+                    applyLabel="Apply color"
+                    labelPrefix="Accent color"
                   />
                 </div>
               </div>
@@ -551,12 +562,261 @@ export default function SettingsPanel({ onClose }: { onClose: () => void }) {
                       <p className="mt-2 text-xs font-medium text-emerald-500" role="status">{cleanupNotice}</p>
                     )}
                   </div>
+
+                  {storage && storage.items && storage.items.length > 0 && (
+                    <div className="flex flex-col gap-2">
+                      <p className="text-xs font-semibold uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
+                        Stored images ({storage.items.length}) — tap to inspect usage
+                      </p>
+                      <div className="flex flex-col gap-2">
+                        {storage.items.map((asset) => {
+                          const previewText =
+                            asset.usages.length > 0
+                              ? asset.usages.length === 1
+                                ? asset.usages[0].entryTitle
+                                : `${asset.usages[0].entryTitle} +${asset.usages.length - 1} more`
+                              : asset.usedAsWallpaper
+                                ? "App background wallpaper"
+                                : null;
+                          return (
+                            <div
+                              key={asset.id}
+                              className="ui-radius flex items-center gap-3 border border-black/10 bg-white p-2.5 transition hover:border-black/25 dark:border-white/10 dark:bg-white/5 dark:hover:border-white/25"
+                            >
+                              <button
+                                type="button"
+                                onClick={() => setInspectingAsset(asset)}
+                                className="flex min-w-0 flex-1 items-center gap-3 text-left"
+                              >
+                                {/* eslint-disable-next-line @next/next/no-img-element */}
+                                <img
+                                  src={sanitizeSafeUrl(asset.url, { allowDataImage: true }) ?? ""}
+                                  alt={asset.fileName}
+                                  className="h-12 w-12 shrink-0 rounded-lg bg-black/5 object-cover dark:bg-white/10"
+                                />
+                                <div className="min-w-0 flex-1">
+                                  <p className="truncate text-xs font-semibold text-neutral-900 dark:text-white">
+                                    {asset.fileName}
+                                  </p>
+                                  <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                                    <span
+                                      className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                                        asset.inUse
+                                          ? "bg-indigo-500/15 text-indigo-700 dark:text-indigo-300"
+                                          : "bg-amber-500/15 text-amber-800 dark:text-amber-300"
+                                      }`}
+                                    >
+                                      {asset.usageLabel}
+                                    </span>
+                                    <span className="text-[11px] text-neutral-500 dark:text-neutral-400">
+                                      {formatBytes(asset.sizeBytes)}
+                                    </span>
+                                  </div>
+                                  {previewText && (
+                                    <p className="mt-0.5 truncate text-[11px] text-neutral-500 dark:text-neutral-400">
+                                      {previewText}
+                                    </p>
+                                  )}
+                                </div>
+                              </button>
+                              <button
+                                type="button"
+                                aria-label={`Delete ${asset.fileName}`}
+                                disabled={deletingAssetId === asset.id}
+                                onClick={() => {
+                                  if (asset.inUse) setConfirmDeleteAsset(asset);
+                                  else void handleDeleteAsset(asset);
+                                }}
+                                className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg transition hover:bg-black/5 dark:hover:bg-white/10 ${
+                                  asset.inUse
+                                    ? "text-neutral-400 hover:text-red-500"
+                                    : "text-red-500"
+                                }`}
+                              >
+                                {deletingAssetId === asset.id ? (
+                                  <Loader2 size={15} className="animate-spin" />
+                                ) : (
+                                  <Trash2 size={15} />
+                                )}
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
                 </>
               )}
             </div>
           )}
         </div>
       </div>
+
+      {inspectingAsset && (
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Image usage details"
+          onClick={() => setInspectingAsset(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="pop-in ui-radius flex max-h-[85vh] w-full max-w-md flex-col overflow-hidden bg-white p-5 shadow-2xl dark:bg-neutral-900"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="truncate text-sm font-bold text-neutral-900 dark:text-white">
+                {inspectingAsset.fileName}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setInspectingAsset(null)}
+                aria-label="Close image details"
+                className="rounded-lg p-1 text-neutral-400 hover:bg-black/5 dark:hover:bg-white/10"
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <div className="mt-3 flex-1 space-y-3 overflow-y-auto">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={inspectingAsset.url}
+                alt={inspectingAsset.fileName}
+                className="h-40 w-full rounded-xl bg-black/5 object-cover dark:bg-white/10"
+              />
+              <div className="flex items-center gap-2 text-xs">
+                <span
+                  className={`rounded px-2 py-0.5 font-semibold ${
+                    inspectingAsset.inUse
+                      ? "bg-indigo-500/15 text-indigo-700 dark:text-indigo-300"
+                      : "bg-amber-500/15 text-amber-800 dark:text-amber-300"
+                  }`}
+                >
+                  {inspectingAsset.usageLabel}
+                </span>
+                <span className="text-neutral-500 dark:text-neutral-400">
+                  {formatBytes(inspectingAsset.sizeBytes)}
+                </span>
+              </div>
+              {inspectingAsset.usedAsWallpaper && (
+                <p className="rounded-lg bg-black/5 px-3 py-2 text-xs font-medium text-neutral-700 dark:bg-white/10 dark:text-neutral-200">
+                  Used as app background wallpaper
+                </p>
+              )}
+              {inspectingAsset.usages.length > 0 ? (
+                <div className="space-y-1.5">
+                  <p className="text-[11px] font-semibold uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
+                    Referenced in {inspectingAsset.usages.length}{" "}
+                    {inspectingAsset.usages.length === 1 ? "entry" : "entries"}
+                  </p>
+                  {inspectingAsset.usages.map((usage) => (
+                    <button
+                      key={usage.entryId}
+                      type="button"
+                      onClick={() => {
+                        setInspectingAsset(null);
+                        onClose();
+                        requestOpenEntry(usage.entryId, usage.spaceId);
+                      }}
+                      className="flex w-full items-center justify-between gap-2 rounded-lg border border-black/10 bg-neutral-50 px-3 py-2 text-left transition hover:border-[#4F46E5] dark:border-white/10 dark:bg-white/5"
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate text-xs font-semibold text-neutral-900 dark:text-white">
+                          {usage.entryTitle}
+                        </p>
+                        <p className="mt-0.5 text-[11px] text-neutral-500 dark:text-neutral-400">
+                          {usage.spaceName} · {usage.roleLabel}
+                        </p>
+                      </div>
+                      <ChevronRight size={15} className="shrink-0 text-neutral-400" />
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                !inspectingAsset.usedAsWallpaper && (
+                  <p className="text-xs text-neutral-500 dark:text-neutral-400">
+                    Not referenced by any entry or wallpaper. Safe to delete.
+                  </p>
+                )
+              )}
+            </div>
+            <div className="mt-4 flex items-center justify-between border-t border-black/10 pt-3 dark:border-white/10">
+              <button
+                type="button"
+                onClick={() => {
+                  const target = inspectingAsset;
+                  setInspectingAsset(null);
+                  if (target.inUse) setConfirmDeleteAsset(target);
+                  else void handleDeleteAsset(target);
+                }}
+                className="rounded-lg px-3 py-1.5 text-xs font-semibold text-red-500 hover:bg-red-500/10"
+              >
+                Delete
+              </button>
+              <button
+                type="button"
+                onClick={() => setInspectingAsset(null)}
+                className="rounded-lg bg-black/5 px-3 py-1.5 text-xs font-semibold text-neutral-700 hover:bg-black/10 dark:bg-white/10 dark:text-neutral-200"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {confirmDeleteAsset && (
+        <div
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-black/65 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Delete image in use"
+          onClick={() => setConfirmDeleteAsset(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="pop-in ui-radius w-full max-w-md bg-white p-5 shadow-2xl dark:bg-neutral-900"
+          >
+            <h3 className="text-base font-bold text-neutral-900 dark:text-white">Delete image in use?</h3>
+            <p className="mt-2 text-xs text-neutral-600 dark:text-neutral-300">
+              This image is currently used in:
+            </p>
+            <ul className="mt-2 space-y-1 text-xs font-medium text-neutral-800 dark:text-neutral-200">
+              {confirmDeleteAsset.usedAsWallpaper && <li>• App background wallpaper</li>}
+              {confirmDeleteAsset.usages.slice(0, 5).map((u) => (
+                <li key={u.entryId} className="truncate">
+                  • {u.entryTitle} ({u.roleLabel})
+                </li>
+              ))}
+              {confirmDeleteAsset.usages.length > 5 && (
+                <li className="text-neutral-500">
+                  • …and {confirmDeleteAsset.usages.length - 5} more entries
+                </li>
+              )}
+            </ul>
+            <p className="mt-2.5 text-xs text-neutral-500 dark:text-neutral-400">
+              Deleting it permanently removes the file and leaves broken image links in those places.
+            </p>
+            <div className="mt-4 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmDeleteAsset(null)}
+                className="rounded-lg px-3 py-1.5 text-xs font-semibold text-neutral-500 hover:bg-black/5 dark:hover:bg-white/10"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={deletingAssetId === confirmDeleteAsset.id}
+                onClick={() => void handleDeleteAsset(confirmDeleteAsset)}
+                className="rounded-lg bg-red-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-50"
+              >
+                {deletingAssetId === confirmDeleteAsset.id ? "Deleting…" : "Delete"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

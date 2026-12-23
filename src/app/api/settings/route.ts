@@ -3,6 +3,7 @@ import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { settings } from "@/db/schema";
 import { guardApiRequest } from "@/lib/auth";
+import { sanitizeHexColor } from "@/lib/security";
 
 const SINGLETON_ID = "singleton";
 
@@ -50,6 +51,9 @@ export async function PATCH(request: Request) {
 
   for (const field of fields) {
     if (field in body) allowed[field] = body[field];
+  }
+  if ("accent" in allowed) {
+    allowed.accent = sanitizeHexColor(typeof allowed.accent === "string" ? allowed.accent : null, "#6366f1");
   }
 
   const [updated] = await db

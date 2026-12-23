@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
+import { ensureManualSortOrderSchema } from "@/db/ensureManualSortOrder";
 import { ensureTagScopesSchema } from "@/db/ensureTagScopes";
 import { entries, entryTags, settings, spaces, tags } from "@/db/schema";
 import { guardApiRequest } from "@/lib/auth";
@@ -13,7 +14,7 @@ export async function GET(request: Request) {
   const authError = guardApiRequest(request);
   if (authError) return authError;
 
-  await ensureTagScopesSchema();
+  await Promise.all([ensureTagScopesSchema(), ensureManualSortOrderSchema()]);
   const [settingsRow] = await db.select().from(settings).where(eq(settings.id, SINGLETON_ID));
   const spaceRows = await db.select().from(spaces);
   const tagRows = await db.select().from(tags);

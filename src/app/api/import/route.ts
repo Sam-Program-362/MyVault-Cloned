@@ -1,10 +1,11 @@
 import { NextResponse } from "next/server";
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
+import { ensureManualSortOrderSchema } from "@/db/ensureManualSortOrder";
 import { ensureTagScopesSchema } from "@/db/ensureTagScopes";
 import { entries, entryTags, settings, spaces, tags } from "@/db/schema";
 import { guardApiRequest } from "@/lib/auth";
-import { sanitizeHexColor } from "@/lib/security";
+import { sanitizeHexColor, sanitizeSpaceIcon } from "@/lib/security";
 import { normalizeDisplayName, normalizeTagKey, tagScopeKey } from "@/lib/tagIdentity";
 
 export const dynamic = "force-dynamic";
@@ -36,6 +37,7 @@ interface ImportEntry {
   content?: string;
   coverImage?: string | null;
   pinned?: boolean;
+  sortOrder?: number;
   tags?: ImportTag[];
 }
 
@@ -51,7 +53,7 @@ export async function POST(request: Request) {
   const authError = guardApiRequest(request);
   if (authError) return authError;
 
-  await ensureTagScopesSchema();
+  await Promise.all([ensureTagScopesSchema(), ensureManualSortOrderSchema()]);
 
   let body: ImportPayload;
   try {
@@ -73,7 +75,8 @@ export async function POST(request: Request) {
   const maxOrder = existingSpaces.reduce((max, s) => Math.max(max, s.sortOrder), -1);
   let nextOrder = maxOrder + 1;
 
-  for (const space of body.spaces ?? []) {
+  const orderedSpaces = [...(body.spaces ?? [])].sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
+  for (const space of orderedSpaces) {
     if (!space?.name) continue;
     const key = space.name.toLowerCase();
     let targetId = spaceNameToId.get(key);
@@ -83,7 +86,7 @@ export async function POST(request: Request) {
         id: targetId,
         name: space.name,
         description: space.description ?? null,
-        icon: space.icon || "📁",
+        icon: sanitizeSpaceIcon(space.icon, "📁"),
         color: sanitizeHexColor(space.color, "#6366f1"),
         sortOrder: nextOrder++,
       });
@@ -169,6 +172,7 @@ export async function POST(request: Request) {
       content: entry.content ?? "",
       coverImage: entry.coverImage ?? null,
       pinned: Boolean(entry.pinned),
+      sortOrder: typeof entry.sortOrder === "number" ? entry.sortOrder : 0,
     });
     summary.entriesAdded += 1;
 
@@ -205,6 +209,9 @@ export async function POST(request: Request) {
       "wallpaperBlur",
     ] as const) {
       if (field in body.settings) allowed[field] = body.settings[field];
+    }
+    if ("accent" in allowed) {
+      allowed.accent = sanitizeHexColor(typeof allowed.accent === "string" ? allowed.accent : null, "#6366f1");
     }
     await db
       .update(settings)

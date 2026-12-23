@@ -7,6 +7,7 @@ import { api } from "@/lib/api";
 import { accessibleTagChipColors, CANONICAL_TAG_COLORS } from "@/lib/colorContrast";
 import { normalizeDisplayName, normalizeTagKey, visibleTagsForSpace } from "@/lib/tagIdentity";
 import type { Tag } from "@/lib/types";
+import ColorPickerField from "@/components/ColorPickerField";
 
 interface Props {
   spaceId?: string;
@@ -177,19 +178,13 @@ export default function TagPicker({ spaceId, selected, onChange, onPendingChange
                   </button>
                 </div>
               )}
-              <div className="flex flex-wrap gap-1.5">
-                {CANONICAL_TAG_COLORS.map((c) => (
-                  <button
-                    key={c}
-                    type="button"
-                    aria-label={`Tag color ${c}`}
-                    aria-pressed={newColor === c}
-                    onClick={() => setNewColor(c)}
-                    className={`h-5 w-5 rounded-full ${newColor === c ? "ring-2 ring-neutral-500 ring-offset-1" : ""}`}
-                    style={{ background: c }}
-                  />
-                ))}
-              </div>
+              <ColorPickerField
+                value={newColor}
+                swatches={CANONICAL_TAG_COLORS}
+                onChange={setNewColor}
+                labelPrefix="Tag color"
+                compact
+              />
               <label className="mt-2 flex items-center gap-2 text-xs text-neutral-600 dark:text-neutral-300">
                 <button
                   type="button"

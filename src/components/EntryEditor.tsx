@@ -6,25 +6,44 @@ import {
   Check,
   Code2,
   Eye,
+  FileDown,
   FileUp,
+  FolderOpen,
   ImagePlus,
   Loader2,
+  MoreVertical,
   Pin,
   PinOff,
+  Redo2,
   Replace,
   Search,
   Trash2,
+  Undo2,
+  Upload,
   X,
 } from "lucide-react";
 import { api } from "@/lib/api";
-import type { Entry, Tag } from "@/lib/types";
+import { sanitizeSafeUrl } from "@/lib/security";
+import type { Entry, StoredMediaAsset, Tag } from "@/lib/types";
 import TagPicker from "@/components/TagPicker";
 import Markdown from "@/components/Markdown";
+
+const MAX_UNDO_HISTORY = 100;
 
 function searchRegex(query: string, wholeWord: boolean, flags: string) {
   if (!query) return null;
   const escaped = query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   return new RegExp(wholeWord ? `\\b${escaped}\\b` : escaped, flags);
+}
+
+function safeMarkdownFilename(rawTitle: string): string {
+  const cleaned = rawTitle
+    .trim()
+    .replace(/[<>:"/\\|?*\u0000-\u001F]+/g, "")
+    .replace(/\s+/g, " ")
+    .slice(0, 80)
+    .trim();
+  return `${cleaned || "untitled-entry"}.md`;
 }
 
 interface Props {
@@ -45,6 +64,7 @@ export default function EntryEditor({ entryId, onClose, onSaved, onDeleted }: Pr
   const [title, setTitle] = useState("");
   const [content, setContent] = useState("");
   const [coverImage, setCoverImage] = useState<string | null>(null);
+  const [coverLightboxOpen, setCoverLightboxOpen] = useState(false);
   const [pinned, setPinned] = useState(false);
   const [entryTags, setEntryTags] = useState<Tag[]>([]);
   const [previewOpen, setPreviewOpen] = useState(false);
@@ -54,6 +74,19 @@ export default function EntryEditor({ entryId, onClose, onSaved, onDeleted }: Pr
   const [uploadingInline, setUploadingInline] = useState(false);
   const [importingFile, setImportingFile] = useState(false);
   const [creatingTag, setCreatingTag] = useState(false);
+
+  const [undoStack, setUndoStack] = useState<string[]>([]);
+  const [redoStack, setRedoStack] = useState<string[]>([]);
+  const undoStackRef = useRef<string[]>([]);
+  const redoStackRef = useRef<string[]>([]);
+
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const [imageChooserOpen, setImageChooserOpen] = useState(false);
+  const [vaultPickerOpen, setVaultPickerOpen] = useState(false);
+  const [vaultAssets, setVaultAssets] = useState<StoredMediaAsset[]>([]);
+  const [vaultLoading, setVaultLoading] = useState(false);
+  const [vaultError, setVaultError] = useState<string | null>(null);
 
   const [findOpen, setFindOpen] = useState(false);
   const [findQuery, setFindQuery] = useState("");
@@ -90,6 +123,10 @@ export default function EntryEditor({ entryId, onClose, onSaved, onDeleted }: Pr
       setEntry(data);
       setTitle(data.title);
       setContent(data.content);
+      undoStackRef.current = [];
+      redoStackRef.current = [];
+      setUndoStack([]);
+      setRedoStack([]);
       draftRef.current = { title: data.title, content: data.content };
       setCoverImage(data.coverImage);
       setPinned(data.pinned);
@@ -119,6 +156,31 @@ export default function EntryEditor({ entryId, onClose, onSaved, onDeleted }: Pr
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [previewOpen]);
 
+  useEffect(() => {
+    if (!coverLightboxOpen && !imageChooserOpen && !menuOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        if (menuOpen) setMenuOpen(false);
+        if (coverLightboxOpen) setCoverLightboxOpen(false);
+        if (imageChooserOpen) {
+          setImageChooserOpen(false);
+          setVaultPickerOpen(false);
+        }
+      }
+    };
+    const onPointerDown = (event: MouseEvent) => {
+      if (menuOpen && menuRef.current && !menuRef.current.contains(event.target as Node)) {
+        setMenuOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("mousedown", onPointerDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("mousedown", onPointerDown);
+    };
+  }, [coverLightboxOpen, imageChooserOpen, menuOpen]);
+
   // Serialize patches so a slower earlier save can never overwrite a later one.
   const persist = useCallback((patch: EntryPatch) => {
     setSaveState("saving");
@@ -143,7 +205,7 @@ export default function EntryEditor({ entryId, onClose, onSaved, onDeleted }: Pr
     });
   }, [entryId]);
 
-  const scheduleDraftSave = (draft: Draft) => {
+  const scheduleDraftSave = useCallback((draft: Draft) => {
     dirtyDraft.current = true;
     setSaveState("saving");
     if (saveTimer.current) clearTimeout(saveTimer.current);
@@ -155,7 +217,7 @@ export default function EntryEditor({ entryId, onClose, onSaved, onDeleted }: Pr
         dirtyDraft.current = true;
       });
     }, 700);
-  };
+  }, [persist]);
 
   const updateTitle = (nextTitle: string) => {
     setTitle(nextTitle);
@@ -163,10 +225,73 @@ export default function EntryEditor({ entryId, onClose, onSaved, onDeleted }: Pr
     scheduleDraftSave(draftRef.current);
   };
 
+  const applyContent = useCallback(
+    (nextContent: string, recordHistory = true) => {
+      const prevContent = draftRef.current.content;
+      if (recordHistory && nextContent !== prevContent) {
+        const nextUndo = [...undoStackRef.current.slice(-(MAX_UNDO_HISTORY - 1)), prevContent];
+        undoStackRef.current = nextUndo;
+        redoStackRef.current = [];
+        setUndoStack(nextUndo);
+        setRedoStack([]);
+      }
+      setContent(nextContent);
+      draftRef.current = { ...draftRef.current, content: nextContent };
+      scheduleDraftSave(draftRef.current);
+    },
+    [scheduleDraftSave],
+  );
+
   const updateContent = (nextContent: string) => {
-    setContent(nextContent);
-    draftRef.current = { ...draftRef.current, content: nextContent };
+    applyContent(nextContent, true);
+  };
+
+  const handleUndo = useCallback(() => {
+    const stack = undoStackRef.current;
+    if (stack.length === 0) return;
+    const previous = stack[stack.length - 1];
+    const current = draftRef.current.content;
+    const nextUndo = stack.slice(0, -1);
+    const nextRedo = [...redoStackRef.current.slice(-(MAX_UNDO_HISTORY - 1)), current];
+    undoStackRef.current = nextUndo;
+    redoStackRef.current = nextRedo;
+    setUndoStack(nextUndo);
+    setRedoStack(nextRedo);
+    setContent(previous);
+    draftRef.current = { ...draftRef.current, content: previous };
     scheduleDraftSave(draftRef.current);
+  }, [scheduleDraftSave]);
+
+  const handleRedo = useCallback(() => {
+    const stack = redoStackRef.current;
+    if (stack.length === 0) return;
+    const next = stack[stack.length - 1];
+    const current = draftRef.current.content;
+    const nextRedo = stack.slice(0, -1);
+    const nextUndo = [...undoStackRef.current.slice(-(MAX_UNDO_HISTORY - 1)), current];
+    undoStackRef.current = nextUndo;
+    redoStackRef.current = nextRedo;
+    setUndoStack(nextUndo);
+    setRedoStack(nextRedo);
+    setContent(next);
+    draftRef.current = { ...draftRef.current, content: next };
+    scheduleDraftSave(draftRef.current);
+  }, [scheduleDraftSave]);
+
+  const handleExportMarkdown = () => {
+    const trimmedTitle = title.trim();
+    const body = content;
+    const exportedText =
+      trimmedTitle && !body.trimStart().startsWith(`# ${trimmedTitle}`)
+        ? `# ${trimmedTitle}\n\n${body}`
+        : body;
+    const blob = new Blob([exportedText], { type: "text/markdown;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = safeMarkdownFilename(trimmedTitle || "untitled-entry");
+    a.click();
+    URL.revokeObjectURL(url);
   };
 
   const handleClose = async () => {
@@ -227,36 +352,61 @@ export default function EntryEditor({ entryId, onClose, onSaved, onDeleted }: Pr
 
   const removeCover = () => {
     setCoverImage(null);
+    setCoverLightboxOpen(false);
     void persist({ coverImage: null }).catch(() => undefined);
+  };
+
+  const insertImageMarkdownAtCursor = (url: string, rawName: string) => {
+    const alt = rawName.replace(/\.[^.]+$/, "").replace(/[\[\]]/g, "").trim() || "image";
+    const snippet = `![${alt}](${url})`;
+    const el = textareaRef.current;
+    if (el) {
+      const start = el.selectionStart ?? content.length;
+      const end = el.selectionEnd ?? content.length;
+      const prefix = start > 0 && content[start - 1] !== "\n" ? "\n" : "";
+      const suffix = end < content.length && content[end] !== "\n" ? "\n" : "";
+      const next = content.slice(0, start) + prefix + snippet + suffix + content.slice(end);
+      updateContent(next);
+      requestAnimationFrame(() => {
+        const cursor = start + prefix.length + snippet.length;
+        el.focus();
+        el.setSelectionRange(cursor, cursor);
+      });
+    } else {
+      updateContent(content ? `${content}\n\n${snippet}` : snippet);
+    }
   };
 
   const handleInlineImageUpload = async (file: File) => {
     setUploadingInline(true);
     try {
       const { url } = await api.upload(file);
-      const alt = file.name.replace(/\.[^.]+$/, "").replace(/[\[\]]/g, "").trim() || "image";
-      const snippet = `![${alt}](${url})`;
-      const el = textareaRef.current;
-      if (el) {
-        const start = el.selectionStart ?? content.length;
-        const end = el.selectionEnd ?? content.length;
-        const prefix = start > 0 && content[start - 1] !== "\n" ? "\n" : "";
-        const suffix = end < content.length && content[end] !== "\n" ? "\n" : "";
-        const next = content.slice(0, start) + prefix + snippet + suffix + content.slice(end);
-        updateContent(next);
-        requestAnimationFrame(() => {
-          const cursor = start + prefix.length + snippet.length;
-          el.focus();
-          el.setSelectionRange(cursor, cursor);
-        });
-      } else {
-        updateContent(content ? `${content}\n\n${snippet}` : snippet);
-      }
+      insertImageMarkdownAtCursor(url, file.name);
     } catch (err) {
       alert(err instanceof Error ? err.message : "Image upload failed");
     } finally {
       setUploadingInline(false);
     }
+  };
+
+  const openVaultLibraryPicker = async () => {
+    setVaultPickerOpen(true);
+    setVaultLoading(true);
+    setVaultError(null);
+    try {
+      const summary = await api.storage.get();
+      setVaultAssets(summary.items ?? []);
+    } catch (err) {
+      setVaultError(err instanceof Error ? err.message : "Couldn’t load Vault Library.");
+    } finally {
+      setVaultLoading(false);
+    }
+  };
+
+  const handleSelectVaultAsset = (asset: StoredMediaAsset) => {
+    insertImageMarkdownAtCursor(asset.url, asset.fileName);
+    setImageChooserOpen(false);
+    setVaultPickerOpen(false);
   };
 
   const handleDelete = async () => {
@@ -408,6 +558,7 @@ export default function EntryEditor({ entryId, onClose, onSaved, onDeleted }: Pr
   };
   const processing = uploadingCover || uploadingInline || importingFile || creatingTag;
   const displayedSaveState = processing && saveState !== "error" ? "saving" : saveState;
+  const safeCoverImage = sanitizeSafeUrl(coverImage, { allowDataImage: true });
 
   return (
     <div className={`entry-editor ${previewOpen ? "is-preview-open" : ""}`} aria-label="Entry editor">
@@ -422,11 +573,25 @@ export default function EntryEditor({ entryId, onClose, onSaved, onDeleted }: Pr
           </div>
         </div>
         <div className="editor-toolbar-actions" inert={closing}>
-          <button type="button" onClick={togglePin} className={`editor-icon-button ${pinned ? "is-pinned" : ""}`} aria-label={pinned ? "Unpin entry" : "Pin entry"} title={pinned ? "Unpin entry" : "Pin entry"}>
-            {pinned ? <Pin size={17} /> : <PinOff size={17} />}
+          <button
+            type="button"
+            onClick={handleUndo}
+            disabled={undoStack.length === 0}
+            className="editor-icon-button disabled:opacity-35"
+            aria-label="Undo"
+            title="Undo (Ctrl/Cmd+Z)"
+          >
+            <Undo2 size={17} />
           </button>
-          <button type="button" onClick={() => setFindOpen((open) => !open)} className={`editor-icon-button ${findOpen ? "is-active" : ""}`} aria-label="Find and replace" aria-pressed={findOpen} title="Find & replace">
-            <Search size={17} />
+          <button
+            type="button"
+            onClick={handleRedo}
+            disabled={redoStack.length === 0}
+            className="editor-icon-button disabled:opacity-35"
+            aria-label="Redo"
+            title="Redo (Ctrl/Cmd+Shift+Z)"
+          >
+            <Redo2 size={17} />
           </button>
           <div className="editor-view-toggle" role="group" aria-label="Editor view">
             <button type="button" onClick={() => setPreviewOpen(false)} className={`editor-icon-button ${!previewOpen ? "is-active" : ""}`} aria-label="Write" aria-pressed={!previewOpen} title="Write">
@@ -436,15 +601,107 @@ export default function EntryEditor({ entryId, onClose, onSaved, onDeleted }: Pr
               <Eye size={17} />
             </button>
           </div>
-          <button type="button" onClick={() => inlineImageInputRef.current?.click()} disabled={uploadingInline} className="editor-icon-button" aria-label="Insert image" title="Insert image">
-            {uploadingInline ? <Loader2 size={17} className="animate-spin" /> : <ImagePlus size={17} />}
+          <button type="button" onClick={() => setFindOpen((open) => !open)} className={`editor-icon-button ${findOpen ? "is-active" : ""}`} aria-label="Find and replace" aria-pressed={findOpen} title="Find & replace">
+            <Search size={17} />
           </button>
-          <button type="button" onClick={() => importInputRef.current?.click()} disabled={importingFile} className="editor-icon-button" aria-label="Import text or Markdown file" title="Import .txt / .md file">
-            <FileUp size={17} />
-          </button>
-          <button type="button" onClick={handleDelete} disabled={processing} className="editor-icon-button is-danger" aria-label="Delete entry" title="Delete entry">
-            <Trash2 size={17} />
-          </button>
+          <div ref={menuRef} className="relative">
+            <button
+              type="button"
+              onClick={() => setMenuOpen((open) => !open)}
+              className={`editor-icon-button ${menuOpen ? "is-active" : ""}`}
+              aria-label="More entry actions"
+              aria-haspopup="menu"
+              aria-expanded={menuOpen}
+              title="More actions"
+            >
+              <MoreVertical size={17} />
+            </button>
+            {menuOpen && (
+              <div
+                role="menu"
+                className="pop-in ui-radius absolute right-0 top-full z-50 mt-1.5 w-56 border border-black/10 bg-white py-1.5 shadow-xl dark:border-white/10 dark:bg-[#242423]"
+              >
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    togglePin();
+                  }}
+                  className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-sm text-[#292825] transition hover:bg-black/5 dark:text-[#EAE9E4] dark:hover:bg-white/10"
+                >
+                  {pinned ? <PinOff size={15} className="text-[#4F46E5] dark:text-[#A5B4FC]" /> : <Pin size={15} />}
+                  <span>{pinned ? "Unpin entry" : "Pin entry"}</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  disabled={uploadingCover}
+                  onClick={() => {
+                    setMenuOpen(false);
+                    coverInputRef.current?.click();
+                  }}
+                  className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-sm text-[#292825] transition hover:bg-black/5 disabled:opacity-40 dark:text-[#EAE9E4] dark:hover:bg-white/10"
+                >
+                  <ImagePlus size={15} />
+                  <span>{safeCoverImage ? "Change cover image" : "Add cover image"}</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  disabled={uploadingInline}
+                  onClick={() => {
+                    setMenuOpen(false);
+                    setVaultPickerOpen(false);
+                    setImageChooserOpen(true);
+                  }}
+                  className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-sm text-[#292825] transition hover:bg-black/5 disabled:opacity-40 dark:text-[#EAE9E4] dark:hover:bg-white/10"
+                >
+                  {uploadingInline ? <Loader2 size={15} className="animate-spin" /> : <ImagePlus size={15} />}
+                  <span>Insert image into note</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  disabled={importingFile}
+                  onClick={() => {
+                    setMenuOpen(false);
+                    importInputRef.current?.click();
+                  }}
+                  className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-sm text-[#292825] transition hover:bg-black/5 disabled:opacity-40 dark:text-[#EAE9E4] dark:hover:bg-white/10"
+                >
+                  <FileUp size={15} />
+                  <span>Import text or Markdown</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    handleExportMarkdown();
+                  }}
+                  className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-sm text-[#292825] transition hover:bg-black/5 dark:text-[#EAE9E4] dark:hover:bg-white/10"
+                >
+                  <FileDown size={15} />
+                  <span>Export as Markdown (.md)</span>
+                </button>
+                <div className="my-1 border-t border-black/10 dark:border-white/10" />
+                <button
+                  type="button"
+                  role="menuitem"
+                  disabled={processing}
+                  onClick={() => {
+                    setMenuOpen(false);
+                    void handleDelete();
+                  }}
+                  className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-sm text-red-600 transition hover:bg-red-50 disabled:opacity-40 dark:text-red-400 dark:hover:bg-red-500/10"
+                >
+                  <Trash2 size={15} />
+                  <span>Delete entry</span>
+                </button>
+              </div>
+            )}
+          </div>
         </div>
       </header>
 
@@ -467,11 +724,19 @@ export default function EntryEditor({ entryId, onClose, onSaved, onDeleted }: Pr
 
       <div className="editor-workspace">
       <div className="editor-document" inert={closing}>
-        {coverImage ? (
+        {safeCoverImage ? (
           <div className="editor-cover-image">
-            {/* User-provided uploads can be local paths or remote URLs. */}
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={coverImage} alt="Entry cover" />
+            <button
+              type="button"
+              onClick={() => setCoverLightboxOpen(true)}
+              className="block h-full w-full cursor-zoom-in border-0 bg-transparent p-0 text-left"
+              aria-label="View full cover image"
+              title="View full cover image"
+            >
+              {/* User-provided uploads can be local paths or remote URLs. */}
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={safeCoverImage} alt="Entry cover" />
+            </button>
             <button type="button" onClick={removeCover} className="editor-cover-remove" aria-label="Remove cover image" title="Remove cover image"><X size={16} /></button>
           </div>
         ) : (
@@ -505,6 +770,22 @@ export default function EntryEditor({ entryId, onClose, onSaved, onDeleted }: Pr
               value={content}
               disabled={closing}
               onChange={(event) => updateContent(event.target.value)}
+              onKeyDown={(event) => {
+                const mod = event.metaKey || event.ctrlKey;
+                if (!mod || event.altKey) return;
+                const key = event.key.toLowerCase();
+                if (key === "z" && !event.shiftKey) {
+                  if (undoStack.length > 0) {
+                    event.preventDefault();
+                    handleUndo();
+                  }
+                } else if ((key === "z" && event.shiftKey) || key === "y") {
+                  if (redoStack.length > 0) {
+                    event.preventDefault();
+                    handleRedo();
+                  }
+                }
+              }}
               onScroll={(event) => {
                 if (highlightRef.current) {
                   highlightRef.current.scrollTop = event.currentTarget.scrollTop;
@@ -534,6 +815,149 @@ export default function EntryEditor({ entryId, onClose, onSaved, onDeleted }: Pr
         </div>
       </aside>
       </div>
+
+      {coverLightboxOpen && safeCoverImage && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Full cover image"
+          onClick={() => setCoverLightboxOpen(false)}
+        >
+          <button
+            type="button"
+            onClick={() => setCoverLightboxOpen(false)}
+            className="absolute right-4 top-4 rounded-full bg-white/15 p-2 text-white transition hover:bg-white/25"
+            aria-label="Close cover preview"
+          >
+            <X size={20} />
+          </button>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={safeCoverImage}
+            alt="Entry cover full size"
+            className="max-h-[90vh] max-w-[92vw] rounded-xl object-contain shadow-2xl"
+            onClick={(event) => event.stopPropagation()}
+          />
+        </div>
+      )}
+
+      {imageChooserOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-xs"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="insert-image-title"
+          onClick={() => {
+            setImageChooserOpen(false);
+            setVaultPickerOpen(false);
+          }}
+        >
+          <div
+            className="pop-in ui-radius flex max-h-[82vh] w-full max-w-lg flex-col overflow-hidden bg-white p-5 shadow-2xl dark:bg-neutral-900"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <h3 id="insert-image-title" className="text-base font-bold text-neutral-900 dark:text-white">
+                {vaultPickerOpen ? "Choose from Vault Library" : "Insert inline image"}
+              </h3>
+              <button
+                type="button"
+                onClick={() => {
+                  setImageChooserOpen(false);
+                  setVaultPickerOpen(false);
+                }}
+                className="rounded-lg p-1 text-neutral-500 hover:bg-black/5 dark:text-neutral-400 dark:hover:bg-white/10"
+                aria-label="Close image chooser"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            {!vaultPickerOpen ? (
+              <div className="mt-4 flex flex-col gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setImageChooserOpen(false);
+                    inlineImageInputRef.current?.click();
+                  }}
+                  className="ui-radius flex items-center gap-3 border border-black/10 p-3.5 text-left transition hover:bg-black/5 dark:border-white/10 dark:hover:bg-white/10"
+                >
+                  <Upload size={18} className="shrink-0 text-[#4F46E5] dark:text-[#A5B4FC]" />
+                  <div>
+                    <div className="text-sm font-semibold text-neutral-900 dark:text-white">Upload from device</div>
+                    <div className="text-xs text-neutral-500 dark:text-neutral-400">Upload a new PNG, JPEG, WebP, or GIF image.</div>
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void openVaultLibraryPicker()}
+                  className="ui-radius flex items-center gap-3 border border-black/10 p-3.5 text-left transition hover:bg-black/5 dark:border-white/10 dark:hover:bg-white/10"
+                >
+                  <FolderOpen size={18} className="shrink-0 text-[#4F46E5] dark:text-[#A5B4FC]" />
+                  <div>
+                    <div className="text-sm font-semibold text-neutral-900 dark:text-white">Choose from Vault Library</div>
+                    <div className="text-xs text-neutral-500 dark:text-neutral-400">Reuse an already uploaded image with zero duplication.</div>
+                  </div>
+                </button>
+              </div>
+            ) : (
+              <div className="mt-3 flex min-h-0 flex-1 flex-col gap-3">
+                <div className="flex items-center justify-between text-xs text-neutral-500 dark:text-neutral-400">
+                  <span>Tap an image to insert its reference into this entry.</span>
+                  <button
+                    type="button"
+                    onClick={() => setVaultPickerOpen(false)}
+                    className="font-semibold text-[#4F46E5] hover:underline dark:text-[#A5B4FC]"
+                  >
+                    Back
+                  </button>
+                </div>
+                {vaultLoading ? (
+                  <div className="flex items-center justify-center py-10 text-sm text-neutral-500">
+                    <Loader2 size={18} className="mr-2 animate-spin" /> Loading stored images…
+                  </div>
+                ) : vaultError ? (
+                  <p className="py-6 text-center text-sm text-red-500">{vaultError}</p>
+                ) : vaultAssets.length === 0 ? (
+                  <p className="py-8 text-center text-sm text-neutral-500 dark:text-neutral-400">
+                    No stored images in your vault yet. Upload one from your device first.
+                  </p>
+                ) : (
+                  <div className="grid grid-cols-2 gap-2.5 overflow-y-auto pr-1 sm:grid-cols-3">
+                    {vaultAssets.map((asset) => (
+                      <button
+                        key={asset.id}
+                        type="button"
+                        onClick={() => handleSelectVaultAsset(asset)}
+                        className="ui-radius group flex flex-col overflow-hidden border border-black/10 bg-neutral-50 text-left transition hover:border-[#4F46E5] dark:border-white/10 dark:bg-neutral-800 dark:hover:border-[#A5B4FC]"
+                      >
+                        <div className="h-24 w-full overflow-hidden bg-black/5 dark:bg-white/5">
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={sanitizeSafeUrl(asset.url, { allowDataImage: true }) ?? ""}
+                            alt={asset.fileName}
+                            className="h-full w-full object-cover transition group-hover:scale-105"
+                          />
+                        </div>
+                        <div className="p-2">
+                          <div className="truncate text-xs font-medium text-neutral-900 dark:text-neutral-100">
+                            {asset.fileName}
+                          </div>
+                          <div className="truncate text-[10px] text-neutral-500 dark:text-neutral-400">
+                            {asset.usageLabel}
+                          </div>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       {pendingImport !== null && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" role="dialog" aria-modal="true" aria-labelledby="import-title">

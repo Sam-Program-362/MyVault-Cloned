@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
-import { and, desc, eq, inArray, or, ilike } from "drizzle-orm";
+import { and, asc, desc, eq, ilike, inArray, or, sql } from "drizzle-orm";
 import { db } from "@/db";
+import { ensureManualSortOrderSchema } from "@/db/ensureManualSortOrder";
 import { ensureTagScopesSchema } from "@/db/ensureTagScopes";
 import { entries, entryTags, tags } from "@/db/schema";
 import { guardApiRequest } from "@/lib/auth";
@@ -33,7 +34,7 @@ async function attachTags<T extends { id: string }>(rows: T[]) {
 export async function GET(request: Request) {
   const authError = guardApiRequest(request);
   if (authError) return authError;
-  await ensureTagScopesSchema();
+  await Promise.all([ensureTagScopesSchema(), ensureManualSortOrderSchema()]);
   const { searchParams } = new URL(request.url);
   const spaceId = searchParams.get("spaceId");
   const search = searchParams.get("q")?.trim();
@@ -62,7 +63,7 @@ export async function GET(request: Request) {
     .select()
     .from(entries)
     .where(conditions.length ? and(...conditions) : undefined)
-    .orderBy(desc(entries.pinned), desc(entries.updatedAt));
+    .orderBy(desc(entries.pinned), asc(entries.sortOrder), desc(entries.updatedAt));
 
   const withTags = await attachTags(rows);
   return NextResponse.json(withTags);
@@ -71,12 +72,19 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   const authError = guardApiRequest(request);
   if (authError) return authError;
-  await ensureTagScopesSchema();
+  await Promise.all([ensureTagScopesSchema(), ensureManualSortOrderSchema()]);
   const body = await request.json();
 
   if (!body.spaceId) {
     return NextResponse.json({ error: "spaceId is required" }, { status: 400 });
   }
+
+  const isPinned = Boolean(body.pinned);
+  const [minRow] = await db
+    .select({ minOrder: sql<number>`COALESCE(MIN(${entries.sortOrder}), 1)` })
+    .from(entries)
+    .where(and(eq(entries.spaceId, body.spaceId), eq(entries.pinned, isPinned)));
+  const nextSortOrder = Number(minRow?.minOrder ?? 1) - 1;
 
   const id = crypto.randomUUID();
   const [created] = await db
@@ -87,7 +95,8 @@ export async function POST(request: Request) {
       title: body.title?.trim() || "Untitled entry",
       content: body.content ?? "",
       coverImage: body.coverImage || null,
-      pinned: Boolean(body.pinned),
+      pinned: isPinned,
+      sortOrder: nextSortOrder,
     })
     .returning();
 

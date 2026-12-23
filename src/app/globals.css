@@ -190,8 +190,9 @@ mark {
 }
 .md-body code {
   background: color-mix(in srgb, var(--accent) 12%, transparent);
-  padding: 0.1em 0.4em;
-  border-radius: 0.3em;
+  padding: 0.14em 0.44em;
+  margin: 0 0.12em;
+  border-radius: 0.35em;
   font-size: 0.9em;
 }
 .md-body pre {
@@ -276,8 +277,19 @@ mark {
 }
 
 .editor-toolbar-start {
-  min-width: 0;
+  flex: none;
+  min-width: fit-content;
   gap: 0.35rem;
+}
+
+@media (max-width: 480px) {
+  .editor-icon-button {
+    width: 2.1rem;
+    height: 2.1rem;
+  }
+  .editor-view-toggle {
+    margin: 0 0.1rem;
+  }
 }
 
 .editor-toolbar-actions {

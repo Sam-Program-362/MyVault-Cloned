@@ -2,7 +2,10 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  ArrowDown,
   ArrowLeft,
+  ArrowUp,
+  ArrowUpDown,
   ChevronDown,
   ChevronUp,
   LayoutGrid,
@@ -19,6 +22,7 @@ import {
 import { useAppData } from "@/context/AppDataContext";
 import { api } from "@/lib/api";
 import { accessibleSpaceChipColors, accessibleTagChipColors } from "@/lib/colorContrast";
+import { reorderWithinPinnedGroup } from "@/lib/reorder";
 import { sanitizeSafeUrl } from "@/lib/security";
 import { visibleTagsForSpace } from "@/lib/tagIdentity";
 import type { Entry } from "@/lib/types";
@@ -61,6 +65,8 @@ export default function AppShell() {
     addSpace,
     renameSpace,
     deleteSpace,
+    pendingOpenEntry,
+    clearPendingOpenEntry,
   } = useAppData();
 
   const [entries, setEntries] = useState<Entry[]>([]);
@@ -70,6 +76,8 @@ export default function AppShell() {
   const [searchAllSpaces, setSearchAllSpaces] = useState(false);
   const [tagFilter, setTagFilter] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<"cards" | "list">("cards");
+  const [reorderMode, setReorderMode] = useState(false);
+  const [reordering, setReordering] = useState(false);
   const [expandedListIds, setExpandedListIds] = useState<Record<string, boolean>>({});
   const [selectedEntryId, setSelectedEntryId] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -87,6 +95,15 @@ export default function AppShell() {
       ),
     [tags, searchAllSpaces, currentSpaceId],
   );
+
+  const canReorderEntries =
+    !searchAllSpaces &&
+    Boolean(currentSpaceId) &&
+    !search.trim() &&
+    !tagFilter &&
+    entries.length > 1;
+
+  const activeReorderMode = reorderMode && canReorderEntries;
 
   const loadEntries = useCallback(async () => {
     const request = ++entriesRequest.current;
@@ -114,6 +131,22 @@ export default function AppShell() {
     };
   }, [entered, loadEntries]);
 
+  useEffect(() => {
+    if (!pendingOpenEntry) return;
+    let active = true;
+    void Promise.resolve().then(() => {
+      if (!active) return;
+      setSettingsOpen(false);
+      setSearchAllSpaces(false);
+      setReorderMode(false);
+      setSelectedEntryId(pendingOpenEntry.entryId);
+      clearPendingOpenEntry();
+    });
+    return () => {
+      active = false;
+    };
+  }, [pendingOpenEntry, clearPendingOpenEntry]);
+
   if (loading || !settings) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[#191918] text-[#9F9E96]">
@@ -129,6 +162,7 @@ export default function AppShell() {
   const handleSelectSpace = (spaceId: string) => {
     setCurrentSpaceId(spaceId);
     setSearchAllSpaces(false);
+    setReorderMode(false);
     const nextVisible = visibleTagsForSpace(tags, spaceId);
     if (tagFilter && !nextVisible.some((t) => t.id === tagFilter)) {
       setTagFilter(null);
@@ -137,6 +171,7 @@ export default function AppShell() {
 
   const handleCreateEntry = async () => {
     if (!currentSpaceId) return;
+    setReorderMode(false);
     const created = await api.entries.create({ spaceId: currentSpaceId, title: "Untitled entry" });
     entriesRequest.current += 1;
     setEntriesLoading(false);
@@ -162,6 +197,25 @@ export default function AppShell() {
   const toggleExpandRow = (id: string) => {
     setExpandedListIds((prev) => ({ ...prev, [id]: !prev[id] }));
   };
+
+  const handleMoveEntry = async (entryId: string, delta: -1 | 1) => {
+    if (!currentSpaceId || reordering) return;
+    const result = reorderWithinPinnedGroup(entries, entryId, delta);
+    if (!result) return;
+    const previous = entries;
+    setEntries(result.next);
+    setReordering(true);
+    try {
+      await api.entries.reorder(currentSpaceId, result.pinned, result.groupIds);
+    } catch {
+      setEntries(previous);
+    } finally {
+      setReordering(false);
+    }
+  };
+
+  const pinnedIds = entries.filter((e) => e.pinned).map((e) => e.id);
+  const unpinnedIds = entries.filter((e) => !e.pinned).map((e) => e.id);
 
   return (
     <div className="relative min-h-screen bg-[#F9F8F6] text-[#292825] dark:bg-[#191918] dark:text-[#EAE9E4]">
@@ -345,7 +399,29 @@ export default function AppShell() {
                 {searchAllSpaces ? "All spaces" : currentSpace?.name ?? "Select a space"}
               </h2>
 
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setReorderMode((v) => !v)}
+                  disabled={!canReorderEntries}
+                  aria-pressed={activeReorderMode}
+                  title={
+                    canReorderEntries
+                      ? activeReorderMode
+                        ? "Exit reorder mode"
+                        : "Reorder entries"
+                      : "Select a single space with 2+ entries and clear filters to reorder"
+                  }
+                  className={`ui-radius flex items-center gap-1.5 border px-2.5 py-1.5 text-xs font-semibold transition disabled:opacity-40 ${
+                    activeReorderMode
+                      ? "border-transparent bg-[#4F46E5] text-white"
+                      : "border-black/10 bg-[#FFFFFF] text-[#64635E] hover:text-[#292825] dark:border-white/10 dark:bg-[#202020] dark:text-[#9F9E96] dark:hover:text-[#EAE9E4]"
+                  }`}
+                >
+                  <ArrowUpDown size={13} />
+                  <span>{activeReorderMode ? "Done" : "Reorder"}</span>
+                </button>
+
                 {/* Cards | List segmented toggle */}
                 <div
                   role="group"
@@ -391,6 +467,21 @@ export default function AppShell() {
               </div>
             </div>
 
+            {activeReorderMode && (
+              <div className="ui-radius mb-4 flex items-center justify-between gap-2 border border-[#4F46E5]/30 bg-[#4F46E5]/10 px-3.5 py-2 text-xs text-[#292825] dark:text-[#EAE9E4]">
+                <span>
+                  Reorder mode — use the arrows on each entry. Pinned and regular entries stay in their own groups.
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setReorderMode(false)}
+                  className="shrink-0 font-semibold text-[#4F46E5] hover:underline dark:text-[#A5B4FC]"
+                >
+                  Done
+                </button>
+              </div>
+            )}
+
             {entriesLoading ? (
               <p className="text-sm text-[#64635E] dark:text-[#9F9E96]">Loading entries…</p>
             ) : entries.length === 0 ? (
@@ -403,12 +494,29 @@ export default function AppShell() {
                 {entries.map((entry) => {
                   const entrySpace = spaces.find((s) => s.id === entry.spaceId);
                   const accentBarColor = entrySpace?.color ?? "#4F46E5";
+                  const groupList = entry.pinned ? pinnedIds : unpinnedIds;
+                  const groupIndex = groupList.indexOf(entry.id);
+                  const canMoveUp = groupIndex > 0;
+                  const canMoveDown = groupIndex >= 0 && groupIndex < groupList.length - 1;
                   return (
-                    <button
+                    <div
                       key={entry.id}
-                      type="button"
-                      onClick={() => setSelectedEntryId(entry.id)}
-                      className="ui-radius group flex flex-col overflow-hidden border border-black/10 bg-[#FFFFFF] text-left shadow-sm transition hover:-translate-y-0.5 hover:shadow-md dark:border-white/10 dark:bg-[#202020]"
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => {
+                        if (!activeReorderMode) setSelectedEntryId(entry.id);
+                      }}
+                      onKeyDown={(e) => {
+                        if (!activeReorderMode && (e.key === "Enter" || e.key === " ")) {
+                          e.preventDefault();
+                          setSelectedEntryId(entry.id);
+                        }
+                      }}
+                      className={`ui-radius group flex flex-col overflow-hidden border border-black/10 bg-[#FFFFFF] text-left shadow-sm transition dark:border-white/10 dark:bg-[#202020] ${
+                        activeReorderMode
+                          ? "cursor-default ring-1 ring-[#4F46E5]/25"
+                          : "cursor-pointer hover:-translate-y-0.5 hover:shadow-md"
+                      }`}
                     >
                       {(() => {
                         const safeCover = sanitizeSafeUrl(entry.coverImage, { allowDataImage: true });
@@ -430,8 +538,37 @@ export default function AppShell() {
                           <h3 className="line-clamp-1 font-semibold text-[#292825] dark:text-[#EAE9E4]">
                             {entry.title}
                           </h3>
-                          {entry.pinned && (
-                            <Pin size={14} className="shrink-0 text-[#4F46E5] dark:text-[#A5B4FC]" />
+                          {activeReorderMode ? (
+                            <div className="flex shrink-0 items-center gap-1">
+                              <button
+                                type="button"
+                                disabled={!canMoveUp || reordering}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  void handleMoveEntry(entry.id, -1);
+                                }}
+                                aria-label={`Move ${entry.title} earlier`}
+                                className="rounded-lg border border-black/10 p-1 text-[#292825] transition hover:bg-black/5 disabled:opacity-30 dark:border-white/10 dark:text-[#EAE9E4] dark:hover:bg-white/10"
+                              >
+                                <ArrowUp size={13} />
+                              </button>
+                              <button
+                                type="button"
+                                disabled={!canMoveDown || reordering}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  void handleMoveEntry(entry.id, 1);
+                                }}
+                                aria-label={`Move ${entry.title} later`}
+                                className="rounded-lg border border-black/10 p-1 text-[#292825] transition hover:bg-black/5 disabled:opacity-30 dark:border-white/10 dark:text-[#EAE9E4] dark:hover:bg-white/10"
+                              >
+                                <ArrowDown size={13} />
+                              </button>
+                            </div>
+                          ) : (
+                            entry.pinned && (
+                              <Pin size={14} className="shrink-0 text-[#4F46E5] dark:text-[#A5B4FC]" />
+                            )
                           )}
                         </div>
                         <p className="line-clamp-3 text-xs leading-relaxed text-[#64635E] dark:text-[#9F9E96]">
@@ -459,7 +596,7 @@ export default function AppShell() {
                           </span>
                         </div>
                       </div>
-                    </button>
+                    </div>
                   );
                 })}
               </div>
@@ -470,19 +607,29 @@ export default function AppShell() {
                   const accentBarColor = entrySpace?.color ?? "#4F46E5";
                   const expanded = Boolean(expandedListIds[entry.id]);
                   const preview = plainTextPreview(entry.content) || "No content yet.";
+                  const groupList = entry.pinned ? pinnedIds : unpinnedIds;
+                  const groupIndex = groupList.indexOf(entry.id);
+                  const canMoveUp = groupIndex > 0;
+                  const canMoveDown = groupIndex >= 0 && groupIndex < groupList.length - 1;
                   return (
                     <div
                       key={entry.id}
-                      onClick={() => setSelectedEntryId(entry.id)}
+                      onClick={() => {
+                        if (!activeReorderMode) setSelectedEntryId(entry.id);
+                      }}
                       role="button"
                       tabIndex={0}
                       onKeyDown={(e) => {
-                        if (e.key === "Enter" || e.key === " ") {
+                        if (!activeReorderMode && (e.key === "Enter" || e.key === " ")) {
                           e.preventDefault();
                           setSelectedEntryId(entry.id);
                         }
                       }}
-                      className="ui-radius group flex cursor-pointer overflow-hidden border border-black/10 bg-[#FFFFFF] text-left shadow-sm transition hover:border-[#4F46E5]/50 dark:border-white/10 dark:bg-[#202020] dark:hover:border-[#A5B4FC]/40"
+                      className={`ui-radius group flex overflow-hidden border border-black/10 bg-[#FFFFFF] text-left shadow-sm transition dark:border-white/10 dark:bg-[#202020] ${
+                        activeReorderMode
+                          ? "cursor-default ring-1 ring-[#4F46E5]/25"
+                          : "cursor-pointer hover:border-[#4F46E5]/50 dark:hover:border-[#A5B4FC]/40"
+                      }`}
                     >
                       <div
                         className="w-1 shrink-0"
@@ -503,18 +650,47 @@ export default function AppShell() {
                             <span className="text-[11px] text-[#64635E] dark:text-[#9F9E96]">
                               {timeAgo(entry.updatedAt)}
                             </span>
-                            <button
-                              type="button"
-                              aria-label={expanded ? `Collapse ${entry.title}` : `Expand ${entry.title}`}
-                              aria-expanded={expanded}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                toggleExpandRow(entry.id);
-                              }}
-                              className="rounded-lg p-1 text-[#64635E] transition hover:bg-black/5 hover:text-[#292825] dark:text-[#9F9E96] dark:hover:bg-white/10 dark:hover:text-[#EAE9E4]"
-                            >
-                              {expanded ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
-                            </button>
+                            {activeReorderMode ? (
+                              <div className="flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  disabled={!canMoveUp || reordering}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    void handleMoveEntry(entry.id, -1);
+                                  }}
+                                  aria-label={`Move ${entry.title} up`}
+                                  className="rounded-lg border border-black/10 p-1 text-[#292825] transition hover:bg-black/5 disabled:opacity-30 dark:border-white/10 dark:text-[#EAE9E4] dark:hover:bg-white/10"
+                                >
+                                  <ArrowUp size={14} />
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={!canMoveDown || reordering}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    void handleMoveEntry(entry.id, 1);
+                                  }}
+                                  aria-label={`Move ${entry.title} down`}
+                                  className="rounded-lg border border-black/10 p-1 text-[#292825] transition hover:bg-black/5 disabled:opacity-30 dark:border-white/10 dark:text-[#EAE9E4] dark:hover:bg-white/10"
+                                >
+                                  <ArrowDown size={14} />
+                                </button>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                aria-label={expanded ? `Collapse ${entry.title}` : `Expand ${entry.title}`}
+                                aria-expanded={expanded}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  toggleExpandRow(entry.id);
+                                }}
+                                className="rounded-lg p-1 text-[#64635E] transition hover:bg-black/5 hover:text-[#292825] dark:text-[#9F9E96] dark:hover:bg-white/10 dark:hover:text-[#EAE9E4]"
+                              >
+                                {expanded ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+                              </button>
+                            )}
                           </div>
                         </div>
 

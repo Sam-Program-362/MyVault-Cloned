@@ -45,6 +45,32 @@ export function sanitizeHexColor(raw: string | null | undefined, fallback = "#4F
   return HEX_COLOR_RE.test(trimmed) ? trimmed : fallback;
 }
 
+const EMOJI_CHAR_RE = /\p{Extended_Pictographic}|\p{Regional_Indicator}/u;
+
+/**
+ * Verifies that `raw` is a single user-perceived grapheme cluster containing an emoji
+ * (supports ZWJ sequences, skin tones, variation selectors, and regional flag pairs).
+ */
+export function isSingleGraphemeEmoji(raw: string | null | undefined): boolean {
+  if (!raw) return false;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 32) return false;
+  if (!EMOJI_CHAR_RE.test(trimmed)) return false;
+  if (typeof Intl !== "undefined" && "Segmenter" in Intl) {
+    const segmenter = new Intl.Segmenter("en", { granularity: "grapheme" });
+    const segments = [...segmenter.segment(trimmed)];
+    return segments.length === 1;
+  }
+  return [...trimmed].length <= 4;
+}
+
+export function sanitizeSpaceIcon(raw: string | null | undefined, fallback = "📁"): string {
+  if (!raw) return fallback;
+  const trimmed = raw.trim();
+  return isSingleGraphemeEmoji(trimmed) ? trimmed : fallback;
+}
+
+
 const MUTATING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
 function getConfiguredAllowedHosts(): Set<string> {
@@ -105,4 +131,10 @@ export function validateCsrfOrigin(request: Request): { ok: true } | { ok: false
   } catch {
     return { ok: false, reason: "Invalid Origin or Referer header" };
   }
+}
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function isUuid(value: unknown): value is string {
+  return typeof value === "string" && UUID_RE.test(value);
 }

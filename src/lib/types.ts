@@ -46,18 +46,43 @@ export interface Entry {
   content: string;
   coverImage: string | null;
   pinned: boolean;
+  sortOrder: number;
   createdAt: string;
   updatedAt: string;
   tags: Tag[];
 }
 
 export interface ExportPayload {
-  version: 1;
+  version: 1 | 2;
   exportedAt: string;
   settings: AppSettings;
   spaces: Space[];
   tags: Tag[];
   entries: Entry[];
+}
+
+export interface MediaUsageRef {
+  entryId: string;
+  entryTitle: string;
+  spaceId: string;
+  spaceName: string;
+  isCover: boolean;
+  isInline: boolean;
+  roleLabel: string;
+}
+
+export interface StoredMediaAsset {
+  id: string;
+  url: string;
+  pathname: string;
+  fileName: string;
+  mimeType: string;
+  sizeBytes: number;
+  createdAt: string;
+  inUse: boolean;
+  usageLabel: string;
+  usedAsWallpaper: boolean;
+  usages: MediaUsageRef[];
 }
 
 export interface StorageSummary {
@@ -68,4 +93,5 @@ export interface StorageSummary {
   totalCount: number;
   inUseCount: number;
   unusedCount: number;
+  items: StoredMediaAsset[];
 }
