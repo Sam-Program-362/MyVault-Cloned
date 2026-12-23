@@ -277,8 +277,19 @@ mark {
 }
 
 .editor-toolbar-start {
-  min-width: 0;
+  flex: none;
+  min-width: fit-content;
   gap: 0.35rem;
+}
+
+@media (max-width: 480px) {
+  .editor-icon-button {
+    width: 2.1rem;
+    height: 2.1rem;
+  }
+  .editor-view-toggle {
+    margin: 0 0.1rem;
+  }
 }
 
 .editor-toolbar-actions {

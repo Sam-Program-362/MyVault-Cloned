@@ -11,6 +11,7 @@ import {
   FolderOpen,
   ImagePlus,
   Loader2,
+  MoreVertical,
   Pin,
   PinOff,
   Redo2,
@@ -79,6 +80,8 @@ export default function EntryEditor({ entryId, onClose, onSaved, onDeleted }: Pr
   const undoStackRef = useRef<string[]>([]);
   const redoStackRef = useRef<string[]>([]);
 
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
   const [imageChooserOpen, setImageChooserOpen] = useState(false);
   const [vaultPickerOpen, setVaultPickerOpen] = useState(false);
   const [vaultAssets, setVaultAssets] = useState<StoredMediaAsset[]>([]);
@@ -154,9 +157,10 @@ export default function EntryEditor({ entryId, onClose, onSaved, onDeleted }: Pr
   }, [previewOpen]);
 
   useEffect(() => {
-    if (!coverLightboxOpen && !imageChooserOpen) return;
+    if (!coverLightboxOpen && !imageChooserOpen && !menuOpen) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
+        if (menuOpen) setMenuOpen(false);
         if (coverLightboxOpen) setCoverLightboxOpen(false);
         if (imageChooserOpen) {
           setImageChooserOpen(false);
@@ -164,9 +168,18 @@ export default function EntryEditor({ entryId, onClose, onSaved, onDeleted }: Pr
         }
       }
     };
+    const onPointerDown = (event: MouseEvent) => {
+      if (menuOpen && menuRef.current && !menuRef.current.contains(event.target as Node)) {
+        setMenuOpen(false);
+      }
+    };
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [coverLightboxOpen, imageChooserOpen]);
+    window.addEventListener("mousedown", onPointerDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("mousedown", onPointerDown);
+    };
+  }, [coverLightboxOpen, imageChooserOpen, menuOpen]);
 
   // Serialize patches so a slower earlier save can never overwrite a later one.
   const persist = useCallback((patch: EntryPatch) => {
@@ -580,12 +593,6 @@ export default function EntryEditor({ entryId, onClose, onSaved, onDeleted }: Pr
           >
             <Redo2 size={17} />
           </button>
-          <button type="button" onClick={togglePin} className={`editor-icon-button ${pinned ? "is-pinned" : ""}`} aria-label={pinned ? "Unpin entry" : "Pin entry"} title={pinned ? "Unpin entry" : "Pin entry"}>
-            {pinned ? <Pin size={17} /> : <PinOff size={17} />}
-          </button>
-          <button type="button" onClick={() => setFindOpen((open) => !open)} className={`editor-icon-button ${findOpen ? "is-active" : ""}`} aria-label="Find and replace" aria-pressed={findOpen} title="Find & replace">
-            <Search size={17} />
-          </button>
           <div className="editor-view-toggle" role="group" aria-label="Editor view">
             <button type="button" onClick={() => setPreviewOpen(false)} className={`editor-icon-button ${!previewOpen ? "is-active" : ""}`} aria-label="Write" aria-pressed={!previewOpen} title="Write">
               <Code2 size={17} />
@@ -594,34 +601,107 @@ export default function EntryEditor({ entryId, onClose, onSaved, onDeleted }: Pr
               <Eye size={17} />
             </button>
           </div>
-          <button
-            type="button"
-            onClick={() => {
-              setVaultPickerOpen(false);
-              setImageChooserOpen(true);
-            }}
-            disabled={uploadingInline}
-            className="editor-icon-button"
-            aria-label="Insert image"
-            title="Insert image"
-          >
-            {uploadingInline ? <Loader2 size={17} className="animate-spin" /> : <ImagePlus size={17} />}
+          <button type="button" onClick={() => setFindOpen((open) => !open)} className={`editor-icon-button ${findOpen ? "is-active" : ""}`} aria-label="Find and replace" aria-pressed={findOpen} title="Find & replace">
+            <Search size={17} />
           </button>
-          <button type="button" onClick={() => importInputRef.current?.click()} disabled={importingFile} className="editor-icon-button" aria-label="Import text or Markdown file" title="Import .txt / .md file">
-            <FileUp size={17} />
-          </button>
-          <button
-            type="button"
-            onClick={handleExportMarkdown}
-            className="editor-icon-button"
-            aria-label="Export entry as Markdown"
-            title="Export as .md"
-          >
-            <FileDown size={17} />
-          </button>
-          <button type="button" onClick={handleDelete} disabled={processing} className="editor-icon-button is-danger" aria-label="Delete entry" title="Delete entry">
-            <Trash2 size={17} />
-          </button>
+          <div ref={menuRef} className="relative">
+            <button
+              type="button"
+              onClick={() => setMenuOpen((open) => !open)}
+              className={`editor-icon-button ${menuOpen ? "is-active" : ""}`}
+              aria-label="More entry actions"
+              aria-haspopup="menu"
+              aria-expanded={menuOpen}
+              title="More actions"
+            >
+              <MoreVertical size={17} />
+            </button>
+            {menuOpen && (
+              <div
+                role="menu"
+                className="pop-in ui-radius absolute right-0 top-full z-50 mt-1.5 w-56 border border-black/10 bg-white py-1.5 shadow-xl dark:border-white/10 dark:bg-[#242423]"
+              >
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    togglePin();
+                  }}
+                  className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-sm text-[#292825] transition hover:bg-black/5 dark:text-[#EAE9E4] dark:hover:bg-white/10"
+                >
+                  {pinned ? <PinOff size={15} className="text-[#4F46E5] dark:text-[#A5B4FC]" /> : <Pin size={15} />}
+                  <span>{pinned ? "Unpin entry" : "Pin entry"}</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  disabled={uploadingCover}
+                  onClick={() => {
+                    setMenuOpen(false);
+                    coverInputRef.current?.click();
+                  }}
+                  className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-sm text-[#292825] transition hover:bg-black/5 disabled:opacity-40 dark:text-[#EAE9E4] dark:hover:bg-white/10"
+                >
+                  <ImagePlus size={15} />
+                  <span>{safeCoverImage ? "Change cover image" : "Add cover image"}</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  disabled={uploadingInline}
+                  onClick={() => {
+                    setMenuOpen(false);
+                    setVaultPickerOpen(false);
+                    setImageChooserOpen(true);
+                  }}
+                  className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-sm text-[#292825] transition hover:bg-black/5 disabled:opacity-40 dark:text-[#EAE9E4] dark:hover:bg-white/10"
+                >
+                  {uploadingInline ? <Loader2 size={15} className="animate-spin" /> : <ImagePlus size={15} />}
+                  <span>Insert image into note</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  disabled={importingFile}
+                  onClick={() => {
+                    setMenuOpen(false);
+                    importInputRef.current?.click();
+                  }}
+                  className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-sm text-[#292825] transition hover:bg-black/5 disabled:opacity-40 dark:text-[#EAE9E4] dark:hover:bg-white/10"
+                >
+                  <FileUp size={15} />
+                  <span>Import text or Markdown</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    handleExportMarkdown();
+                  }}
+                  className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-sm text-[#292825] transition hover:bg-black/5 dark:text-[#EAE9E4] dark:hover:bg-white/10"
+                >
+                  <FileDown size={15} />
+                  <span>Export as Markdown (.md)</span>
+                </button>
+                <div className="my-1 border-t border-black/10 dark:border-white/10" />
+                <button
+                  type="button"
+                  role="menuitem"
+                  disabled={processing}
+                  onClick={() => {
+                    setMenuOpen(false);
+                    void handleDelete();
+                  }}
+                  className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-sm text-red-600 transition hover:bg-red-50 disabled:opacity-40 dark:text-red-400 dark:hover:bg-red-500/10"
+                >
+                  <Trash2 size={15} />
+                  <span>Delete entry</span>
+                </button>
+              </div>
+            )}
+          </div>
         </div>
       </header>
 

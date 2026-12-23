@@ -223,7 +223,9 @@ export default function SettingsPanel({ onClose }: { onClose: () => void }) {
                   <ColorPickerField
                     value={settings.accent}
                     swatches={ACCENTS}
-                    onChange={(c) => void updateSettings({ accent: c })}
+                    onChange={() => {}}
+                    onApply={(c) => void updateSettings({ accent: c })}
+                    applyLabel="Apply color"
                     labelPrefix="Accent color"
                   />
                 </div>

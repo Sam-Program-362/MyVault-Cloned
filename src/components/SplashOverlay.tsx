@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useRef, useMemo, useState } from "react";
 import {
   ArrowDown,
   ArrowUp,
@@ -62,6 +62,7 @@ export default function SplashOverlay() {
   const [customEmoji, setCustomEmoji] = useState("");
   const [color, setColor] = useState<string>(CANONICAL_SPACE_COLORS[0]);
   const [busy, setBusy] = useState(false);
+  const saveAttemptRef = useRef(0);
 
   if (!settings) return null;
 
@@ -94,6 +95,8 @@ export default function SplashOverlay() {
   };
 
   const closeForm = () => {
+    saveAttemptRef.current += 1;
+    setBusy(false);
     setCreating(false);
     setEditingSpace(null);
     setName("");
@@ -102,18 +105,21 @@ export default function SplashOverlay() {
 
   const handleSave = async () => {
     if (!name.trim() || busy) return;
+    const attempt = ++saveAttemptRef.current;
     setBusy(true);
     try {
       if (editingSpace) {
         await renameSpace(editingSpace.id, { name: name.trim(), icon, color });
-        closeForm();
+        if (saveAttemptRef.current === attempt) closeForm();
       } else {
         const space = await addSpace({ name: name.trim(), icon, color });
-        closeForm();
-        enter(space.id);
+        if (saveAttemptRef.current === attempt) {
+          closeForm();
+          enter(space.id);
+        }
       }
     } finally {
-      setBusy(false);
+      if (saveAttemptRef.current === attempt) setBusy(false);
     }
   };
 
