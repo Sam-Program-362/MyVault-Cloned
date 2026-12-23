@@ -73,9 +73,41 @@ export const api = {
     remove: (id: string) => request<{ ok: true; id: string }>(`/api/storage/${id}`, { method: "DELETE" }),
   },
   export: () => request<ExportPayload>("/api/export"),
+  exportZip: async (): Promise<Blob> => {
+    const res = await fetch("/api/export?format=zip", { cache: "no-store" });
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(body.error || "ZIP export failed");
+    }
+    return res.blob();
+  },
   import: (payload: unknown, applySettings: boolean) =>
-    request<{ ok: true; summary: Record<string, number | boolean> }>("/api/import", {
+    request<{ ok: true; summary: Record<string, number | boolean | string> }>("/api/import", {
       method: "POST",
       body: JSON.stringify({ ...(payload as object), applySettings }),
     }),
+  importFile: async (
+    file: File,
+    applySettings: boolean,
+  ): Promise<{
+    ok: true;
+    summary: {
+      spacesAdded: number;
+      tagsAdded: number;
+      entriesAdded: number;
+      imagesRestored: number;
+      settingsApplied: boolean;
+      format: "json" | "zip";
+    };
+  }> => {
+    const formData = new FormData();
+    formData.append("file", file);
+    formData.append("applySettings", String(applySettings));
+    const res = await fetch("/api/import", { method: "POST", body: formData });
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(body.error || "Backup import failed");
+    }
+    return res.json();
+  },
 };

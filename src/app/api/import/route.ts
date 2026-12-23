@@ -3,14 +3,22 @@ import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { ensureManualSortOrderSchema } from "@/db/ensureManualSortOrder";
 import { ensureTagScopesSchema } from "@/db/ensureTagScopes";
-import { entries, entryTags, settings, spaces, tags } from "@/db/schema";
+import { entries, entryTags, mediaAssets, settings, spaces, tags } from "@/db/schema";
 import { guardApiRequest } from "@/lib/auth";
-import { sanitizeHexColor, sanitizeSpaceIcon } from "@/lib/security";
+import {
+  isZipHeader,
+  readZipArchive,
+  rewriteMarkdownImageReferences,
+} from "@/lib/hybridBackup";
+import { MAX_IMAGE_BYTES, detectImageType } from "@/lib/imageValidation";
+import { sanitizeHexColor, sanitizeSafeUrl, sanitizeSpaceIcon } from "@/lib/security";
+import { uploadImageAsset } from "@/lib/storage";
 import { normalizeDisplayName, normalizeTagKey, tagScopeKey } from "@/lib/tagIdentity";
 
 export const dynamic = "force-dynamic";
 
 const SINGLETON_ID = "singleton";
+const MAX_UPLOAD_BACKUP_BYTES = 100 * 1024 * 1024; // 100 MB safety cap
 
 interface ImportTag {
   id?: string;
@@ -49,6 +57,17 @@ interface ImportPayload {
   applySettings?: boolean;
 }
 
+function remapSingleImageUrl(
+  rawUrl: string | null | undefined,
+  replacements: Map<string, string>,
+): string | null {
+  if (!rawUrl || typeof rawUrl !== "string") return null;
+  const trimmed = rawUrl.trim();
+  const mapped = replacements.get(trimmed);
+  if (mapped) return mapped;
+  return sanitizeSafeUrl(trimmed, { allowDataImage: true });
+}
+
 export async function POST(request: Request) {
   const authError = guardApiRequest(request);
   if (authError) return authError;
@@ -56,17 +75,96 @@ export async function POST(request: Request) {
   await Promise.all([ensureTagScopesSchema(), ensureManualSortOrderSchema()]);
 
   let body: ImportPayload;
-  try {
-    body = await request.json();
-  } catch {
-    return NextResponse.json({ error: "Invalid JSON file" }, { status: 400 });
+  let applySettings = false;
+  let format: "json" | "zip" = "json";
+  let imagesRestored = 0;
+  const imageUrlMap = new Map<string, string>();
+
+  const contentType = request.headers.get("content-type") ?? "";
+
+  if (contentType.includes("multipart/form-data")) {
+    let formData: FormData;
+    try {
+      formData = await request.formData();
+    } catch {
+      return NextResponse.json({ error: "Invalid multipart backup upload" }, { status: 400 });
+    }
+
+    const file = formData.get("file");
+    if (!(file instanceof File)) {
+      return NextResponse.json({ error: "Backup file is required" }, { status: 400 });
+    }
+    if (file.size > MAX_UPLOAD_BACKUP_BYTES) {
+      return NextResponse.json({ error: "Backup file exceeds 100 MB limit" }, { status: 413 });
+    }
+
+    applySettings = String(formData.get("applySettings") ?? "false") === "true";
+    const buffer = Buffer.from(await file.arrayBuffer());
+
+    if (isZipHeader(buffer)) {
+      format = "zip";
+      let zipData;
+      try {
+        zipData = readZipArchive(buffer);
+      } catch (err) {
+        return NextResponse.json(
+          { error: err instanceof Error ? err.message : "Invalid ZIP backup archive" },
+          { status: 400 },
+        );
+      }
+
+      try {
+        body = JSON.parse(zipData.manifestJson) as ImportPayload;
+      } catch {
+        return NextResponse.json({ error: "Backup ZIP contains invalid manifest.json" }, { status: 400 });
+      }
+
+      // Restore embedded images into active storage with strict magic-byte validation.
+      for (const [archivePath, imgBytes] of zipData.images.entries()) {
+        if (imgBytes.length > MAX_IMAGE_BYTES) continue;
+        const detected = detectImageType(imgBytes);
+        if (!detected) continue;
+        const stored = await uploadImageAsset(imgBytes, detected);
+        await db.insert(mediaAssets).values({
+          id: crypto.randomUUID(),
+          url: stored.url,
+          pathname: stored.pathname,
+          provider: stored.provider,
+          mimeType: detected.mime,
+          sizeBytes: imgBytes.length,
+        });
+        imageUrlMap.set(archivePath, stored.url);
+        imagesRestored += 1;
+      }
+    } else {
+      format = "json";
+      try {
+        body = JSON.parse(buffer.toString("utf8")) as ImportPayload;
+      } catch {
+        return NextResponse.json({ error: "Invalid JSON backup file" }, { status: 400 });
+      }
+    }
+  } else {
+    try {
+      body = (await request.json()) as ImportPayload;
+      applySettings = Boolean(body?.applySettings);
+    } catch {
+      return NextResponse.json({ error: "Invalid JSON file" }, { status: 400 });
+    }
   }
 
   if (!body || typeof body !== "object") {
     return NextResponse.json({ error: "Invalid import payload" }, { status: 400 });
   }
 
-  const summary = { spacesAdded: 0, tagsAdded: 0, entriesAdded: 0, settingsApplied: false };
+  const summary = {
+    spacesAdded: 0,
+    tagsAdded: 0,
+    entriesAdded: 0,
+    imagesRestored,
+    settingsApplied: false,
+    format,
+  };
 
   // 1. Spaces first so local tag `spaceId` references can be remapped cleanly.
   const existingSpaces = await db.select().from(spaces);
@@ -165,12 +263,15 @@ export async function POST(request: Request) {
     }
 
     const newEntryId = crypto.randomUUID();
+    const rewrittenContent = rewriteMarkdownImageReferences(entry.content ?? "", imageUrlMap);
+    const rewrittenCover = remapSingleImageUrl(entry.coverImage, imageUrlMap);
+
     await db.insert(entries).values({
       id: newEntryId,
       spaceId: targetSpaceId,
       title: entry.title?.trim() || "Untitled entry",
-      content: entry.content ?? "",
-      coverImage: entry.coverImage ?? null,
+      content: rewrittenContent,
+      coverImage: rewrittenCover,
       pinned: Boolean(entry.pinned),
       sortOrder: typeof entry.sortOrder === "number" ? entry.sortOrder : 0,
     });
@@ -195,7 +296,7 @@ export async function POST(request: Request) {
   }
 
   // 4. Settings: only applied if explicitly requested.
-  if (body.applySettings && body.settings) {
+  if (applySettings && body.settings) {
     const allowed: Record<string, unknown> = {};
     for (const field of [
       "appName",
@@ -211,7 +312,16 @@ export async function POST(request: Request) {
       if (field in body.settings) allowed[field] = body.settings[field];
     }
     if ("accent" in allowed) {
-      allowed.accent = sanitizeHexColor(typeof allowed.accent === "string" ? allowed.accent : null, "#6366f1");
+      allowed.accent = sanitizeHexColor(
+        typeof allowed.accent === "string" ? allowed.accent : null,
+        "#6366f1",
+      );
+    }
+    if ("wallpaperUrl" in allowed) {
+      allowed.wallpaperUrl = remapSingleImageUrl(
+        typeof allowed.wallpaperUrl === "string" ? allowed.wallpaperUrl : null,
+        imageUrlMap,
+      );
     }
     await db
       .update(settings)

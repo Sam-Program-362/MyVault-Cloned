@@ -40,11 +40,13 @@ const RADII: { value: AppSettings["radius"]; label: string }[] = [
 ];
 
 export default function SettingsPanel({ onClose }: { onClose: () => void }) {
-  const { isDark, settings, updateSettings, spaces, tags, refreshTags, requestOpenEntry } = useAppData();
+  const { isDark, settings, updateSettings, spaces, tags, refreshSpaces,
+    refreshTags, requestOpenEntry } = useAppData();
   const spaceNameById = new Map(spaces.map((s) => [s.id, s.name]));
   const [appName, setAppName] = useState(settings?.appName ?? "MyVault");
   const [uploadingWallpaper, setUploadingWallpaper] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [exportingZip, setExportingZip] = useState(false);
   const [importing, setImporting] = useState(false);
   const [importSummary, setImportSummary] = useState<string | null>(null);
   const [tab, setTab] = useState<"theme" | "tags" | "data" | "storage">("theme");
@@ -102,22 +104,42 @@ export default function SettingsPanel({ onClose }: { onClose: () => void }) {
     }
   };
 
+  const handleExportZip = async () => {
+    setExportingZip(true);
+    try {
+      const blob = await api.exportZip();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${(settings.appName || "myvault").toLowerCase().replace(/\s+/g, "-")}-full-backup.zip`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      alert(err instanceof Error ? err.message : "Full backup export failed.");
+    } finally {
+      setExportingZip(false);
+    }
+  };
+
   const handleImportFile = async (file: File) => {
     setImporting(true);
     setImportSummary(null);
     try {
-      const text = await file.text();
-      const json = JSON.parse(text);
       const applySettings = confirm(
-        "Also restore interface settings (app name, theme, wallpaper) from this file? Click Cancel to only import spaces/entries/tags.",
+        "Also restore interface settings (app name, theme, wallpaper) from this backup? Click Cancel to only import spaces, tags, entries, and embedded images.",
       );
-      const res = await api.import(json, applySettings);
+      const res = await api.importFile(file, applySettings);
+      const imgPart =
+        res.summary.imagesRestored > 0
+          ? `, ${res.summary.imagesRestored} restored image${res.summary.imagesRestored === 1 ? "" : "s"}`
+          : "";
       setImportSummary(
-        `Imported ${res.summary.entriesAdded} entries, ${res.summary.spacesAdded} new spaces, ${res.summary.tagsAdded} new tags. Nothing existing was deleted.`,
+        `Imported ${res.summary.entriesAdded} entries, ${res.summary.spacesAdded} new spaces, ${res.summary.tagsAdded} new tags${imgPart}. Nothing existing was deleted.`,
       );
-      await refreshTags();
+      await Promise.all([refreshSpaces(), refreshTags()]);
+      if (res.summary.imagesRestored > 0) void loadStorage();
     } catch (err) {
-      alert(err instanceof Error ? err.message : "Import failed. Make sure this is a valid export JSON file.");
+      alert(err instanceof Error ? err.message : "Import failed. Make sure this is a valid MyVault .json or .zip backup.");
     } finally {
       setImporting(false);
     }
@@ -443,45 +465,60 @@ export default function SettingsPanel({ onClose }: { onClose: () => void }) {
             <div className="flex flex-col gap-5">
               <div className="ui-radius border border-black/10 p-4 dark:border-white/10">
                 <h3 className="flex items-center gap-2 text-sm font-semibold text-neutral-800 dark:text-white">
-                  <Download size={15} /> Export everything
+                  <Download size={15} /> Export backup
                 </h3>
                 <p className="mt-1 text-xs text-neutral-500 dark:text-neutral-400">
-                  Download a complete JSON backup of your spaces, entries, tags and settings.
+                  Choose a lightweight Data Only (.json) export for text and structure, or a Full
+                  Backup (.zip) bundling all covers, inline images, and wallpapers — portable
+                  between Web and Android.
                 </p>
-                <button
-                  onClick={handleExport}
-                  disabled={exporting}
-                  className="ui-radius mt-3 flex items-center gap-2 bg-[#4F46E5] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#4338CA] disabled:opacity-60"
-                >
-                  {exporting ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}
-                  Export JSON
-                </button>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={handleExportZip}
+                    disabled={exporting || exportingZip}
+                    className="ui-radius flex items-center gap-2 bg-[#4F46E5] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#4338CA] disabled:opacity-60"
+                  >
+                    {exportingZip ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}
+                    Export Full Backup (.zip)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleExport}
+                    disabled={exporting || exportingZip}
+                    className="ui-radius flex items-center gap-2 border border-black/10 px-4 py-2 text-sm font-semibold text-neutral-700 transition hover:bg-black/5 disabled:opacity-60 dark:border-white/10 dark:text-neutral-200 dark:hover:bg-white/10"
+                  >
+                    {exporting ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}
+                    Export Data Only (.json)
+                  </button>
+                </div>
               </div>
 
               <div className="ui-radius border border-black/10 p-4 dark:border-white/10">
                 <h3 className="flex items-center gap-2 text-sm font-semibold text-neutral-800 dark:text-white">
-                  <Upload size={15} /> Import from JSON
+                  <Upload size={15} /> Import backup
                 </h3>
                 <p className="mt-1 text-xs text-neutral-500 dark:text-neutral-400">
-                  Restores spaces, tags and entries from a previously exported file. Existing data is
-                  never deleted — matching spaces/tags are merged and entries are added alongside
-                  what you already have.
+                  Select any MyVault .json or .zip backup file. Format is detected automatically —
+                  embedded images from .zip archives are restored into storage, matching spaces and
+                  tags are merged, and existing data is never deleted.
                 </p>
                 <button
+                  type="button"
                   onClick={() => importInputRef.current?.click()}
                   disabled={importing}
-                  className="ui-radius mt-3 flex items-center gap-2 border border-black/10 px-4 py-2 text-sm font-semibold text-neutral-600 hover:bg-black/5 disabled:opacity-60 dark:border-white/10 dark:text-neutral-200 dark:hover:bg-white/10"
+                  className="ui-radius mt-3 flex items-center gap-2 border border-black/10 px-4 py-2 text-sm font-semibold text-neutral-700 hover:bg-black/5 disabled:opacity-60 dark:border-white/10 dark:text-neutral-200 dark:hover:bg-white/10"
                 >
                   {importing ? <Loader2 size={14} className="animate-spin" /> : <Upload size={14} />}
-                  Choose JSON file
+                  Choose Backup File (.json or .zip)
                 </button>
                 <input
                   ref={importInputRef}
                   type="file"
-                  accept="application/json"
+                  accept=".json,.zip,application/json,application/zip,application/x-zip-compressed"
                   className="hidden"
                   onChange={(e) => {
-                    if (e.target.files?.[0]) handleImportFile(e.target.files[0]);
+                    if (e.target.files?.[0]) void handleImportFile(e.target.files[0]);
                     e.target.value = "";
                   }}
                 />
