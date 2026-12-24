@@ -188,41 +188,97 @@ private fun MarkdownBlocks(
     }
 }
 
+internal fun computeTableColumnWidthsDp(
+    headers: List<String>,
+    rows: List<List<String>>,
+): List<Float> =
+    headers.indices.map { colIdx ->
+        var maxLen = headers.getOrElse(colIdx) { "" }.trim().length
+        var maxWordLen =
+            headers.getOrElse(colIdx) { "" }
+                .split(Regex("\\s+"))
+                .maxOfOrNull { it.length } ?: 0
+        for (row in rows) {
+            val cell = row.getOrElse(colIdx) { "" }.trim()
+            if (cell.length > maxLen) maxLen = cell.length
+            val longestToken = cell.split(Regex("\\s+")).maxOfOrNull { it.length } ?: 0
+            if (longestToken > maxWordLen) maxWordLen = longestToken
+        }
+        val minForWord = (maxWordLen * 7.4f + 24f).coerceIn(104f, 190f)
+        val desired = (maxLen * 7.2f + 26f).coerceIn(104f, 224f)
+        maxOf(minForWord, desired).coerceAtMost(224f)
+    }
+
 @Composable
 private fun TableBlockView(block: MarkdownBlock.Table, colors: MarkdownThemeColors, inQuote: Boolean) {
     val headerBg = if (colors.darkTheme) Color.White.copy(alpha = 0.07f) else Color.Black.copy(alpha = 0.035f)
     val foreground = if (inQuote) colors.foreground.copy(alpha = 0.88f) else colors.foreground
     val rows = listOf(block.headers) + block.rows
-    Column(Modifier.fillMaxWidth().padding(vertical = 10.dp).horizontalScroll(rememberScrollState())) {
-        rows.forEachIndexed { rowIndex, row ->
-            Row {
-                block.headers.indices.forEach { columnIndex ->
-                    val alignment = block.alignments.getOrElse(columnIndex) { TableAlignment.LEFT }
-                    val textAlign = when (alignment) {
-                        TableAlignment.LEFT -> TextAlign.Start
-                        TableAlignment.CENTER -> TextAlign.Center
-                        TableAlignment.RIGHT -> TextAlign.End
+    val colWidthsDp = remember(block.headers, block.rows) { computeTableColumnWidthsDp(block.headers, block.rows) }
+    val dividerCount = (block.headers.size - 1).coerceAtLeast(0)
+    val totalTableWidthDp = colWidthsDp.sum() + dividerCount.toFloat()
+
+    Box(
+        modifier =
+            Modifier.fillMaxWidth()
+                .padding(vertical = 10.dp)
+                .horizontalScroll(rememberScrollState()),
+    ) {
+        Surface(
+            shape = RoundedCornerShape(10.dp),
+            color = Color.Transparent,
+            border = BorderStroke(1.dp, colors.line),
+        ) {
+            Column(modifier = Modifier.width(totalTableWidthDp.dp)) {
+                rows.forEachIndexed { rowIndex, row ->
+                    if (rowIndex > 0) {
+                        HorizontalDivider(thickness = 1.dp, color = colors.line)
                     }
-                    Box(
-                        modifier = Modifier.width(120.dp).border(0.7.dp, colors.line)
-                            .background(if (rowIndex == 0) headerBg else Color.Transparent)
-                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                    Row(
+                        modifier =
+                            Modifier.fillMaxWidth()
+                                .height(IntrinsicSize.Min)
+                                .background(if (rowIndex == 0) headerBg else Color.Transparent),
                     ) {
-                        val cellText = row.getOrElse(columnIndex) { "" }
-                        val cellInlines = remember(cellText) { MarkdownParser.parseInlines(cellText) }
-                        RichInlineText(
-                            inlines = cellInlines,
-                            style =
-                                TextStyle(
-                                    color = foreground,
-                                    fontSize = 13.sp,
-                                    lineHeight = 19.sp,
-                                    fontWeight = if (rowIndex == 0) FontWeight.SemiBold else FontWeight.Normal,
-                                    textAlign = textAlign,
-                                ),
-                            colors = colors,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
+                        block.headers.indices.forEach { columnIndex ->
+                            if (columnIndex > 0) {
+                                Box(
+                                    modifier =
+                                        Modifier.fillMaxHeight()
+                                            .width(1.dp)
+                                            .background(colors.line),
+                                )
+                            }
+                            val alignment = block.alignments.getOrElse(columnIndex) { TableAlignment.LEFT }
+                            val textAlign = when (alignment) {
+                                TableAlignment.LEFT -> TextAlign.Start
+                                TableAlignment.CENTER -> TextAlign.Center
+                                TableAlignment.RIGHT -> TextAlign.End
+                            }
+                            Box(
+                                modifier =
+                                    Modifier.width(colWidthsDp[columnIndex].dp)
+                                        .fillMaxHeight()
+                                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                                contentAlignment = Alignment.TopStart,
+                            ) {
+                                val cellText = row.getOrElse(columnIndex) { "" }
+                                val cellInlines = remember(cellText) { MarkdownParser.parseInlines(cellText) }
+                                RichInlineText(
+                                    inlines = cellInlines,
+                                    style =
+                                        TextStyle(
+                                            color = foreground,
+                                            fontSize = 13.sp,
+                                            lineHeight = 19.sp,
+                                            fontWeight = if (rowIndex == 0) FontWeight.SemiBold else FontWeight.Normal,
+                                            textAlign = textAlign,
+                                        ),
+                                    colors = colors,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+                        }
                     }
                 }
             }
