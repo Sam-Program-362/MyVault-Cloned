@@ -1,9 +1,8 @@
-import { readFile } from "node:fs/promises";
-import path from "node:path";
 import { NextResponse } from "next/server";
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { ensureManualSortOrderSchema } from "@/db/ensureManualSortOrder";
+import { ensureMediaAssetsTable } from "@/db/ensureMediaAssets";
 import { ensureTagScopesSchema } from "@/db/ensureTagScopes";
 import { entries, entryTags, mediaAssets, settings, spaces, tags } from "@/db/schema";
 import { guardApiRequest } from "@/lib/auth";
@@ -16,49 +15,17 @@ import {
   type ZipWriteEntry,
 } from "@/lib/hybridBackup";
 import { MAX_IMAGE_BYTES, extractMarkdownImageUrls } from "@/lib/imageValidation";
+import { readImageAssetBytes } from "@/lib/storage";
 
 export const dynamic = "force-dynamic";
 
 const SINGLETON_ID = "singleton";
-const LOCAL_UPLOAD_DIR = path.join(process.cwd(), "public", "uploads");
-
-async function readStoredAssetBytes(asset: {
-  url: string;
-  pathname: string;
-  provider: string;
-}): Promise<Buffer | null> {
-  if (asset.provider === "local") {
-    const safeBase = path.basename(asset.pathname);
-    if (!safeBase || safeBase !== asset.pathname || safeBase.includes("..")) return null;
-    try {
-      const data = await readFile(path.join(LOCAL_UPLOAD_DIR, safeBase));
-      return data.length <= MAX_IMAGE_BYTES ? data : null;
-    } catch {
-      return null;
-    }
-  }
-
-  // Only fetch URLs recorded in our own mediaAssets table (strictly avoids SSRF).
-  if (asset.provider === "vercel-blob" && /^https:\/\//i.test(asset.url)) {
-    try {
-      const res = await fetch(asset.url, { cache: "no-store" });
-      if (!res.ok) return null;
-      const arr = await res.arrayBuffer();
-      if (arr.byteLength > MAX_IMAGE_BYTES) return null;
-      return Buffer.from(arr);
-    } catch {
-      return null;
-    }
-  }
-
-  return null;
-}
 
 export async function GET(request: Request) {
   const authError = guardApiRequest(request);
   if (authError) return authError;
 
-  await Promise.all([ensureTagScopesSchema(), ensureManualSortOrderSchema()]);
+  await Promise.all([ensureTagScopesSchema(), ensureManualSortOrderSchema(), ensureMediaAssetsTable()]);
   const url = new URL(request.url);
   const format = url.searchParams.get("format")?.toLowerCase() === "zip" ? "zip" : "json";
 
@@ -119,7 +86,7 @@ export async function GET(request: Request) {
   for (const refUrl of referencedUrls) {
     const asset = assetByUrl.get(refUrl);
     if (!asset) continue;
-    const bytes = await readStoredAssetBytes(asset);
+    const bytes = await readImageAssetBytes(asset, MAX_IMAGE_BYTES);
     if (!bytes) continue;
 
     const baseName = sanitizeArchiveFileName(asset.pathname || refUrl);

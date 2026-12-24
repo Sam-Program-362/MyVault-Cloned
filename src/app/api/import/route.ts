@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { ensureManualSortOrderSchema } from "@/db/ensureManualSortOrder";
+import { ensureMediaAssetsTable } from "@/db/ensureMediaAssets";
 import { ensureTagScopesSchema } from "@/db/ensureTagScopes";
 import { entries, entryTags, mediaAssets, settings, spaces, tags } from "@/db/schema";
 import { guardApiRequest } from "@/lib/auth";
@@ -12,7 +13,7 @@ import {
 } from "@/lib/hybridBackup";
 import { MAX_IMAGE_BYTES, detectImageType } from "@/lib/imageValidation";
 import { sanitizeHexColor, sanitizeSafeUrl, sanitizeSpaceIcon } from "@/lib/security";
-import { uploadImageAsset } from "@/lib/storage";
+import { deleteImageAsset, resolveStoredAssetUrl, uploadImageAsset } from "@/lib/storage";
 import { normalizeDisplayName, normalizeTagKey, tagScopeKey } from "@/lib/tagIdentity";
 
 export const dynamic = "force-dynamic";
@@ -72,7 +73,7 @@ export async function POST(request: Request) {
   const authError = guardApiRequest(request);
   if (authError) return authError;
 
-  await Promise.all([ensureTagScopesSchema(), ensureManualSortOrderSchema()]);
+  await Promise.all([ensureTagScopesSchema(), ensureManualSortOrderSchema(), ensureMediaAssetsTable()]);
 
   let body: ImportPayload;
   let applySettings = false;
@@ -124,16 +125,23 @@ export async function POST(request: Request) {
         if (imgBytes.length > MAX_IMAGE_BYTES) continue;
         const detected = detectImageType(imgBytes);
         if (!detected) continue;
+        const assetId = crypto.randomUUID();
         const stored = await uploadImageAsset(imgBytes, detected);
-        await db.insert(mediaAssets).values({
-          id: crypto.randomUUID(),
-          url: stored.url,
-          pathname: stored.pathname,
-          provider: stored.provider,
-          mimeType: detected.mime,
-          sizeBytes: imgBytes.length,
-        });
-        imageUrlMap.set(archivePath, stored.url);
+        const publicUrl = resolveStoredAssetUrl(assetId, stored);
+        try {
+          await db.insert(mediaAssets).values({
+            id: assetId,
+            url: publicUrl,
+            pathname: stored.pathname,
+            provider: stored.provider,
+            mimeType: detected.mime,
+            sizeBytes: imgBytes.length,
+          });
+        } catch (err) {
+          await deleteImageAsset(stored).catch(() => {});
+          throw err;
+        }
+        imageUrlMap.set(archivePath, publicUrl);
         imagesRestored += 1;
       }
     } else {

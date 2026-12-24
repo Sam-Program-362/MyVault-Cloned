@@ -17,8 +17,12 @@ export async function DELETE(request: Request, { params }: Params) {
   const authError = guardApiRequest(request);
   if (authError) return authError;
 
-  await ensureMediaAssetsTable();
   const { id } = await params;
+  if (!isUuid(id)) {
+    return NextResponse.json({ error: "Invalid media asset id" }, { status: 400 });
+  }
+
+  await ensureMediaAssetsTable();
 
   const [asset] = await db.select().from(mediaAssets).where(eq(mediaAssets.id, id)).limit(1);
   if (!asset) {

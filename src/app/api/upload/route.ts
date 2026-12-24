@@ -5,7 +5,7 @@ import { ensureMediaAssetsTable } from "@/db/ensureMediaAssets";
 import { mediaAssets } from "@/db/schema";
 import { guardApiRequest } from "@/lib/auth";
 import { detectImageType, MAX_IMAGE_BYTES } from "@/lib/imageValidation";
-import { uploadImageAsset } from "@/lib/storage";
+import { deleteImageAsset, resolveStoredAssetUrl, uploadImageAsset } from "@/lib/storage";
 
 export const dynamic = "force-dynamic";
 
@@ -13,7 +13,13 @@ export async function POST(request: Request) {
   const authError = guardApiRequest(request);
   if (authError) return authError;
 
-  const formData = await request.formData();
+  let formData: FormData;
+  try {
+    formData = await request.formData();
+  } catch {
+    return NextResponse.json({ error: "Invalid multipart upload request" }, { status: 400 });
+  }
+
   const file = formData.get("file");
 
   if (!(file instanceof File)) {
@@ -25,7 +31,7 @@ export async function POST(request: Request) {
   }
 
   if (file.size > MAX_IMAGE_BYTES) {
-    return NextResponse.json({ error: "File too large (max 8MB)" }, { status: 400 });
+    return NextResponse.json({ error: "File too large (max 8 MB)" }, { status: 413 });
   }
 
   const buffer = Buffer.from(await file.arrayBuffer());
@@ -37,21 +43,42 @@ export async function POST(request: Request) {
     );
   }
 
-  const stored = await uploadImageAsset(buffer, detected);
-
   await ensureMediaAssetsTable();
-  await db.insert(mediaAssets).values({
-    id: crypto.randomUUID(),
-    url: stored.url,
-    pathname: stored.pathname,
-    provider: stored.provider,
-    mimeType: detected.mime,
-    sizeBytes: buffer.byteLength,
-  });
+
+  const assetId = crypto.randomUUID();
+  let stored;
+  try {
+    stored = await uploadImageAsset(buffer, detected);
+  } catch {
+    return NextResponse.json(
+      { error: "Failed to store uploaded image. Please try again." },
+      { status: 502 },
+    );
+  }
+
+  const publicUrl = resolveStoredAssetUrl(assetId, stored);
+
+  try {
+    await db.insert(mediaAssets).values({
+      id: assetId,
+      url: publicUrl,
+      pathname: stored.pathname,
+      provider: stored.provider,
+      mimeType: detected.mime,
+      sizeBytes: buffer.byteLength,
+    });
+  } catch {
+    await deleteImageAsset(stored).catch(() => {});
+    return NextResponse.json(
+      { error: "Failed to save image metadata. Please try again." },
+      { status: 500 },
+    );
+  }
 
   return NextResponse.json(
     {
-      url: stored.url,
+      id: assetId,
+      url: publicUrl,
       mimeType: detected.mime,
       sizeBytes: buffer.byteLength,
       provider: stored.provider,
