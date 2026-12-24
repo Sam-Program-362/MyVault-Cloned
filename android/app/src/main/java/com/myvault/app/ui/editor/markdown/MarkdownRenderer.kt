@@ -648,6 +648,25 @@ private fun ImageBlockView(
 }
 
 
+internal fun computeInlineCodeFontSizeSp(parentFontSizeSp: Float): Float {
+    if (!parentFontSizeSp.isFinite() || parentFontSizeSp <= 0f) return 13f
+    return (parentFontSizeSp * 0.867f).coerceIn(11.5f, 21f)
+}
+
+internal fun computeInlineCodePillVerticalBounds(
+    lineBaseline: Float,
+    lineTop: Float,
+    lineBottom: Float,
+    codeFontSizePx: Float,
+    vOutsetPx: Float,
+): Pair<Float, Float> {
+    val ascent = codeFontSizePx * 0.88f
+    val descent = codeFontSizePx * 0.26f
+    val top = (lineBaseline - ascent - vOutsetPx).coerceAtLeast(lineTop - vOutsetPx)
+    val bottom = (lineBaseline + descent + vOutsetPx).coerceAtMost(lineBottom + vOutsetPx)
+    return top to bottom
+}
+
 @Composable
 private fun RichInlineText(
     inlines: List<MarkdownInline>,
@@ -655,7 +674,12 @@ private fun RichInlineText(
     colors: MarkdownThemeColors,
     modifier: Modifier = Modifier,
 ) {
-    val annotated = remember(inlines, colors) { buildInlineAnnotatedString(inlines, colors) }
+    val parentFontSizeSp = if (style.fontSize.isSp) style.fontSize.value else 15f
+    val codeFontSizeSp = computeInlineCodeFontSizeSp(parentFontSizeSp)
+    val annotated =
+        remember(inlines, colors, codeFontSizeSp) {
+            buildInlineAnnotatedString(inlines, colors, codeFontSizeSp)
+        }
     var textLayout by remember { mutableStateOf<TextLayoutResult?>(null) }
 
     Text(
@@ -665,11 +689,14 @@ private fun RichInlineText(
         modifier =
             modifier.drawBehind {
                 val layout = textLayout ?: return@drawBehind
+                if (annotated.isEmpty()) return@drawBehind
                 val codeRanges = annotated.getStringAnnotations(INLINE_CODE_TAG, 0, annotated.length)
+                if (codeRanges.isEmpty()) return@drawBehind
                 val radiusPx = 6.dp.toPx()
                 val strokePx = 1.dp.toPx()
-                val vOutsetPx = 1.5.dp.toPx()
-                val hOutsetPx = 3.dp.toPx()
+                val vOutsetPx = 1.8.dp.toPx()
+                val hOutsetPx = 2.dp.toPx()
+                val codeFontSizePx = codeFontSizeSp.sp.toPx()
 
                 for (range in codeRanges) {
                     val start = range.start.coerceIn(0, annotated.length - 1)
@@ -688,8 +715,14 @@ private fun RichInlineText(
                         val endBox = layout.getBoundingBox(segEnd)
                         val left = minOf(startBox.left, endBox.left) - hOutsetPx
                         val right = maxOf(startBox.right, endBox.right) + hOutsetPx
-                        val top = minOf(startBox.top, endBox.top) - vOutsetPx
-                        val bottom = maxOf(startBox.bottom, endBox.bottom) + vOutsetPx
+                        val (top, bottom) =
+                            computeInlineCodePillVerticalBounds(
+                                lineBaseline = layout.getLineBaseline(line),
+                                lineTop = layout.getLineTop(line),
+                                lineBottom = layout.getLineBottom(line),
+                                codeFontSizePx = codeFontSizePx,
+                                vOutsetPx = vOutsetPx,
+                            )
 
                         if (right > left && bottom > top) {
                             val size = Size(right - left, bottom - top)
@@ -718,6 +751,7 @@ private fun RichInlineText(
 private fun buildInlineAnnotatedString(
     inlines: List<MarkdownInline>,
     colors: MarkdownThemeColors,
+    codeFontSizeSp: Float = 13f,
 ): AnnotatedString = buildAnnotatedString {
     fun appendNodes(nodes: List<MarkdownInline>) {
         for (node in nodes) {
@@ -743,7 +777,7 @@ private fun buildInlineAnnotatedString(
                     pushStyle(
                         SpanStyle(
                             fontFamily = FontFamily.Monospace,
-                            fontSize = 13.sp,
+                            fontSize = codeFontSizeSp.sp,
                             color = colors.inlineCodeFg,
                         )
                     )
