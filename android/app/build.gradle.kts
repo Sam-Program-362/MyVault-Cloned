@@ -42,8 +42,8 @@ android {
         minSdk = 24
         targetSdk = 34
         // A newer version is necessary (but not sufficient) for an in-place update.
-        versionCode = 6
-        versionName = "1.1.0"
+        versionCode = 7
+        versionName = "1.2.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables { useSupportLibrary = true }
