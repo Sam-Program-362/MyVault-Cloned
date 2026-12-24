@@ -878,7 +878,9 @@ mark {
 }
 .md-body .md-table-wrap {
   margin: 0.85rem 0;
+  max-width: 100%;
   overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
   border: 1px solid #e2e0da;
   border-radius: 0.5rem;
 }
@@ -887,6 +889,8 @@ mark {
 }
 .md-body .md-table-wrap table {
   margin: 0;
+  width: max-content;
+  min-width: 100%;
   border-collapse: collapse;
 }
 .md-body .md-table-wrap th {
@@ -899,8 +903,23 @@ mark {
 }
 .md-body .md-table-wrap th,
 .md-body .md-table-wrap td {
-  border-color: #e2e0da;
+  border: 0;
+  border-bottom: 1px solid #e2e0da;
+  border-right: 1px solid #e2e0da;
   padding: 0.5rem 0.75rem;
+  min-width: 7rem;
+  max-width: 22rem;
+  vertical-align: top;
+  white-space: normal;
+  word-break: normal;
+  overflow-wrap: break-word;
+}
+.md-body .md-table-wrap tr:last-child td {
+  border-bottom: 0;
+}
+.md-body .md-table-wrap th:last-child,
+.md-body .md-table-wrap td:last-child {
+  border-right: 0;
 }
 .dark .md-body .md-table-wrap th,
 .dark .md-body .md-table-wrap td {
