@@ -116,6 +116,20 @@ export default function EntryEditor({ entryId, onClose, onSaved, onDeleted }: Pr
     onSavedRef.current = onSaved;
   }, [onSaved]);
 
+  // Lock background document scroll so mobile Firefox keyboard resize never reveals the underlying list.
+  useEffect(() => {
+    const html = document.documentElement;
+    const body = document.body;
+    const prevHtmlOverflow = html.style.overflow;
+    const prevBodyOverflow = body.style.overflow;
+    html.style.overflow = "hidden";
+    body.style.overflow = "hidden";
+    return () => {
+      html.style.overflow = prevHtmlOverflow;
+      body.style.overflow = prevBodyOverflow;
+    };
+  }, []);
+
   useEffect(() => {
     let active = true;
     api.entries.get(entryId).then((data) => {

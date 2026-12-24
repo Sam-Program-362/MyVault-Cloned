@@ -156,7 +156,9 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const reorderSpaces = useCallback(async (orderedIds: string[]) => {
+    let previous: Space[] | null = null;
     setSpaces((prev) => {
+      previous = prev;
       const byId = new Map(prev.map((s) => [s.id, s]));
       const reordered = orderedIds
         .map((id, idx) => {
@@ -167,7 +169,12 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       const seen = new Set(reordered.map((s) => s.id));
       return [...reordered, ...prev.filter((s) => !seen.has(s.id))];
     });
-    await api.spaces.reorder(orderedIds);
+    try {
+      await api.spaces.reorder(orderedIds);
+    } catch (err) {
+      if (previous) setSpaces(previous);
+      throw err;
+    }
   }, []);
 
   const requestOpenEntry = useCallback((entryId: string, spaceId: string) => {

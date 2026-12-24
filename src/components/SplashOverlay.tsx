@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowDown,
   ArrowUp,
@@ -62,7 +62,14 @@ export default function SplashOverlay() {
   const [customEmoji, setCustomEmoji] = useState("");
   const [color, setColor] = useState<string>(CANONICAL_SPACE_COLORS[0]);
   const [busy, setBusy] = useState(false);
+  const [entranceDone, setEntranceDone] = useState(false);
+  const [movingSpace, setMovingSpace] = useState(false);
   const saveAttemptRef = useRef(0);
+
+  useEffect(() => {
+    const timer = setTimeout(() => setEntranceDone(true), 950);
+    return () => clearTimeout(timer);
+  }, []);
 
   if (!settings) return null;
 
@@ -130,9 +137,15 @@ export default function SplashOverlay() {
   };
 
   const handleMoveSpace = async (index: number, delta: -1 | 1) => {
+    if (movingSpace) return;
     const next = moveItemByDelta(spaces, index, delta);
     if (next === spaces) return;
-    await reorderSpaces(next.map((s) => s.id));
+    setMovingSpace(true);
+    try {
+      await reorderSpaces(next.map((s) => s.id));
+    } finally {
+      setMovingSpace(false);
+    }
   };
 
   const showForm = creating || editingSpace !== null;
@@ -204,15 +217,17 @@ export default function SplashOverlay() {
 
         <div className="mt-10 w-full max-w-3xl pb-10">
           <div className="fade-up grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4" style={{ animationDelay: "0.4s" }}>
-            {spaces.map((space, i) => (
+            {spaces.map((space, i) => {
+              const animateEntrance = !entranceDone && !reordering;
+              return (
               <div
                 key={space.id}
-                className={`pop-in group relative flex flex-col rounded-2xl border bg-[#202020]/85 backdrop-blur transition ${
+                className={`${animateEntrance ? "pop-in " : ""}group relative flex flex-col rounded-2xl border bg-[#202020]/85 backdrop-blur transition ${
                   reordering
                     ? "border-[#A5B4FC]/45"
                     : "border-white/10 hover:-translate-y-0.5 hover:border-white/25 hover:bg-[#262624]"
                 }`}
-                style={{ animationDelay: `${0.45 + Math.min(i, 6) * 0.05}s` }}
+                style={animateEntrance ? { animationDelay: `${0.45 + Math.min(i, 6) * 0.05}s` } : undefined}
               >
                 <button
                   type="button"
@@ -295,7 +310,8 @@ export default function SplashOverlay() {
                   </>
                 )}
               </div>
-            ))}
+              );
+            })}
 
             {!showForm && !reordering && (
               <button
