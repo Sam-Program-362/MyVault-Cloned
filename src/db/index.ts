@@ -15,10 +15,12 @@ export const pool =
   globalForDb.__myvaultPostgresPool ??
   new Pool({
     connectionString: databaseUrl,
+    max: 5,
+    idleTimeoutMillis: 10_000,
+    connectionTimeoutMillis: 5_000,
+    allowExitOnIdle: true,
   });
 
-if (process.env.NODE_ENV !== "production") {
-  globalForDb.__myvaultPostgresPool = pool;
-}
+globalForDb.__myvaultPostgresPool = pool;
 
 export const db = drizzle(pool);

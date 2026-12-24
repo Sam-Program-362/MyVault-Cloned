@@ -72,8 +72,17 @@ export default function AppShell() {
   const [entries, setEntries] = useState<Entry[]>([]);
   const [entriesLoading, setEntriesLoading] = useState(true);
   const entriesRequest = useRef(0);
+  const entriesCacheRef = useRef<Map<string, Entry[]>>(new Map());
+  const savedScrollYRef = useRef(0);
   const [search, setSearch] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [searchAllSpaces, setSearchAllSpaces] = useState(false);
+
+  useEffect(() => {
+    const trimmed = search.trim();
+    const timer = setTimeout(() => setDebouncedSearch(trimmed), trimmed ? 200 : 0);
+    return () => clearTimeout(timer);
+  }, [search]);
   const [tagFilter, setTagFilter] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<"cards" | "list">("cards");
   const [reorderMode, setReorderMode] = useState(false);
@@ -105,23 +114,45 @@ export default function AppShell() {
 
   const activeReorderMode = reorderMode && canReorderEntries;
 
-  const loadEntries = useCallback(async () => {
+  const entriesCacheKey = `${searchAllSpaces ? "all" : currentSpaceId ?? "none"}::${tagFilter ?? ""}::${debouncedSearch}`;
+
+  const openEntry = useCallback((entryId: string) => {
+    savedScrollYRef.current = typeof window !== "undefined" ? window.scrollY : 0;
+    setSelectedEntryId(entryId);
+  }, []);
+
+  const closeEntry = useCallback(() => {
+    setSelectedEntryId(null);
+    if (typeof window !== "undefined") {
+      requestAnimationFrame(() => window.scrollTo(0, savedScrollYRef.current));
+    }
+  }, []);
+
+  const loadEntries = useCallback(async (options?: { background?: boolean }) => {
     const request = ++entriesRequest.current;
-    // Defer the loading state so effect-triggered and manual refreshes share one path.
+    const cacheKey = entriesCacheKey;
+    const cached = entriesCacheRef.current.get(cacheKey);
+    // Defer state transitions so effect-triggered and manual refreshes share one path.
     await Promise.resolve();
     if (request !== entriesRequest.current) return;
-    setEntriesLoading(true);
+    if (cached) {
+      setEntries(cached);
+      setEntriesLoading(false);
+    } else if (!options?.background) {
+      setEntriesLoading(true);
+    }
     try {
       const data = await api.entries.list({
         spaceId: searchAllSpaces ? undefined : currentSpaceId ?? undefined,
-        q: search.trim() || undefined,
+        q: debouncedSearch || undefined,
         tagId: tagFilter ?? undefined,
       });
+      entriesCacheRef.current.set(cacheKey, data);
       if (request === entriesRequest.current) setEntries(data);
     } finally {
       if (request === entriesRequest.current) setEntriesLoading(false);
     }
-  }, [currentSpaceId, search, searchAllSpaces, tagFilter]);
+  }, [currentSpaceId, debouncedSearch, entriesCacheKey, searchAllSpaces, tagFilter]);
 
   useEffect(() => {
     if (!entered) return;
@@ -175,8 +206,12 @@ export default function AppShell() {
     const created = await api.entries.create({ spaceId: currentSpaceId, title: "Untitled entry" });
     entriesRequest.current += 1;
     setEntriesLoading(false);
-    setEntries((prev) => [created, ...prev.filter((entry) => entry.id !== created.id)]);
-    setSelectedEntryId(created.id);
+    setEntries((prev) => {
+      const next = [created, ...prev.filter((entry) => entry.id !== created.id)];
+      entriesCacheRef.current.set(entriesCacheKey, next);
+      return next;
+    });
+    openEntry(created.id);
   };
 
   const handleCreateSpace = async () => {
@@ -204,11 +239,13 @@ export default function AppShell() {
     if (!result) return;
     const previous = entries;
     setEntries(result.next);
+    entriesCacheRef.current.set(entriesCacheKey, result.next);
     setReordering(true);
     try {
       await api.entries.reorder(currentSpaceId, result.pinned, result.groupIds);
     } catch {
       setEntries(previous);
+      entriesCacheRef.current.set(entriesCacheKey, previous);
     } finally {
       setReordering(false);
     }
@@ -220,7 +257,7 @@ export default function AppShell() {
   return (
     <div className="relative min-h-screen bg-[#F9F8F6] text-[#292825] dark:bg-[#191918] dark:text-[#EAE9E4]">
       <Wallpaper />
-      <div className="relative z-10 flex min-h-screen flex-col">
+      <div className={`relative z-10 flex min-h-screen flex-col ${selectedEntryId ? "hidden" : ""}`}>
         {/* Header */}
         <header className="app-header flex flex-wrap items-center gap-2 border-b border-black/10 bg-[#FFFFFF]/85 px-3 py-2 backdrop-blur-xl dark:border-white/10 dark:bg-[#191918]/85">
           <button
@@ -496,6 +533,7 @@ export default function AppShell() {
                   const accentBarColor = entrySpace?.color ?? "#4F46E5";
                   const groupList = entry.pinned ? pinnedIds : unpinnedIds;
                   const groupIndex = groupList.indexOf(entry.id);
+                  const isSinglePinned = entry.pinned && groupList.length <= 1;
                   const canMoveUp = groupIndex > 0;
                   const canMoveDown = groupIndex >= 0 && groupIndex < groupList.length - 1;
                   return (
@@ -504,12 +542,12 @@ export default function AppShell() {
                       role="button"
                       tabIndex={0}
                       onClick={() => {
-                        if (!activeReorderMode) setSelectedEntryId(entry.id);
+                        if (!activeReorderMode) openEntry(entry.id);
                       }}
                       onKeyDown={(e) => {
                         if (!activeReorderMode && (e.key === "Enter" || e.key === " ")) {
                           e.preventDefault();
-                          setSelectedEntryId(entry.id);
+                          openEntry(entry.id);
                         }
                       }}
                       className={`ui-radius group flex flex-col overflow-hidden border border-black/10 bg-[#FFFFFF] text-left shadow-sm transition dark:border-white/10 dark:bg-[#202020] ${
@@ -539,32 +577,41 @@ export default function AppShell() {
                             {entry.title}
                           </h3>
                           {activeReorderMode ? (
-                            <div className="flex shrink-0 items-center gap-1">
-                              <button
-                                type="button"
-                                disabled={!canMoveUp || reordering}
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  void handleMoveEntry(entry.id, -1);
-                                }}
-                                aria-label={`Move ${entry.title} earlier`}
-                                className="rounded-lg border border-black/10 p-1 text-[#292825] transition hover:bg-black/5 disabled:opacity-30 dark:border-white/10 dark:text-[#EAE9E4] dark:hover:bg-white/10"
+                            isSinglePinned ? (
+                              <div
+                                className="flex h-[25px] w-[54px] shrink-0 items-center justify-end pr-1"
+                                title="Pinned entry"
                               >
-                                <ArrowUp size={13} />
-                              </button>
-                              <button
-                                type="button"
-                                disabled={!canMoveDown || reordering}
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  void handleMoveEntry(entry.id, 1);
-                                }}
-                                aria-label={`Move ${entry.title} later`}
-                                className="rounded-lg border border-black/10 p-1 text-[#292825] transition hover:bg-black/5 disabled:opacity-30 dark:border-white/10 dark:text-[#EAE9E4] dark:hover:bg-white/10"
-                              >
-                                <ArrowDown size={13} />
-                              </button>
-                            </div>
+                                <Pin size={14} className="shrink-0 text-[#4F46E5] dark:text-[#A5B4FC]" aria-label="Pinned entry" />
+                              </div>
+                            ) : (
+                              <div className="flex shrink-0 items-center gap-1">
+                                <button
+                                  type="button"
+                                  disabled={!canMoveUp || reordering}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    void handleMoveEntry(entry.id, -1);
+                                  }}
+                                  aria-label={`Move ${entry.title} earlier`}
+                                  className="rounded-lg border border-black/10 p-1 text-[#292825] transition hover:bg-black/5 disabled:opacity-30 dark:border-white/10 dark:text-[#EAE9E4] dark:hover:bg-white/10"
+                                >
+                                  <ArrowUp size={13} />
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={!canMoveDown || reordering}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    void handleMoveEntry(entry.id, 1);
+                                  }}
+                                  aria-label={`Move ${entry.title} later`}
+                                  className="rounded-lg border border-black/10 p-1 text-[#292825] transition hover:bg-black/5 disabled:opacity-30 dark:border-white/10 dark:text-[#EAE9E4] dark:hover:bg-white/10"
+                                >
+                                  <ArrowDown size={13} />
+                                </button>
+                              </div>
+                            )
                           ) : (
                             entry.pinned && (
                               <Pin size={14} className="shrink-0 text-[#4F46E5] dark:text-[#A5B4FC]" />
@@ -609,20 +656,21 @@ export default function AppShell() {
                   const preview = plainTextPreview(entry.content) || "No content yet.";
                   const groupList = entry.pinned ? pinnedIds : unpinnedIds;
                   const groupIndex = groupList.indexOf(entry.id);
+                  const isSinglePinned = entry.pinned && groupList.length <= 1;
                   const canMoveUp = groupIndex > 0;
                   const canMoveDown = groupIndex >= 0 && groupIndex < groupList.length - 1;
                   return (
                     <div
                       key={entry.id}
                       onClick={() => {
-                        if (!activeReorderMode) setSelectedEntryId(entry.id);
+                        if (!activeReorderMode) openEntry(entry.id);
                       }}
                       role="button"
                       tabIndex={0}
                       onKeyDown={(e) => {
                         if (!activeReorderMode && (e.key === "Enter" || e.key === " ")) {
                           e.preventDefault();
-                          setSelectedEntryId(entry.id);
+                          openEntry(entry.id);
                         }
                       }}
                       className={`ui-radius group flex overflow-hidden border border-black/10 bg-[#FFFFFF] text-left shadow-sm transition dark:border-white/10 dark:bg-[#202020] ${
@@ -639,7 +687,7 @@ export default function AppShell() {
                       <div className="flex min-w-0 flex-1 flex-col gap-1.5 px-4 py-3">
                         <div className="flex items-start justify-between gap-2">
                           <div className="flex min-w-0 items-center gap-2">
-                            {entry.pinned && (
+                            {entry.pinned && !(activeReorderMode && isSinglePinned) && (
                               <Pin size={13} className="shrink-0 text-[#4F46E5] dark:text-[#A5B4FC]" />
                             )}
                             <h3 className="truncate font-semibold text-[#292825] dark:text-[#EAE9E4]">
@@ -651,32 +699,41 @@ export default function AppShell() {
                               {timeAgo(entry.updatedAt)}
                             </span>
                             {activeReorderMode ? (
-                              <div className="flex items-center gap-1">
-                                <button
-                                  type="button"
-                                  disabled={!canMoveUp || reordering}
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    void handleMoveEntry(entry.id, -1);
-                                  }}
-                                  aria-label={`Move ${entry.title} up`}
-                                  className="rounded-lg border border-black/10 p-1 text-[#292825] transition hover:bg-black/5 disabled:opacity-30 dark:border-white/10 dark:text-[#EAE9E4] dark:hover:bg-white/10"
+                              isSinglePinned ? (
+                                <div
+                                  className="flex h-[26px] w-[56px] shrink-0 items-center justify-end pr-1"
+                                  title="Pinned entry"
                                 >
-                                  <ArrowUp size={14} />
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={!canMoveDown || reordering}
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    void handleMoveEntry(entry.id, 1);
-                                  }}
-                                  aria-label={`Move ${entry.title} down`}
-                                  className="rounded-lg border border-black/10 p-1 text-[#292825] transition hover:bg-black/5 disabled:opacity-30 dark:border-white/10 dark:text-[#EAE9E4] dark:hover:bg-white/10"
-                                >
-                                  <ArrowDown size={14} />
-                                </button>
-                              </div>
+                                  <Pin size={14} className="shrink-0 text-[#4F46E5] dark:text-[#A5B4FC]" aria-label="Pinned entry" />
+                                </div>
+                              ) : (
+                                <div className="flex items-center gap-1">
+                                  <button
+                                    type="button"
+                                    disabled={!canMoveUp || reordering}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      void handleMoveEntry(entry.id, -1);
+                                    }}
+                                    aria-label={`Move ${entry.title} up`}
+                                    className="rounded-lg border border-black/10 p-1 text-[#292825] transition hover:bg-black/5 disabled:opacity-30 dark:border-white/10 dark:text-[#EAE9E4] dark:hover:bg-white/10"
+                                  >
+                                    <ArrowUp size={14} />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={!canMoveDown || reordering}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      void handleMoveEntry(entry.id, 1);
+                                    }}
+                                    aria-label={`Move ${entry.title} down`}
+                                    className="rounded-lg border border-black/10 p-1 text-[#292825] transition hover:bg-black/5 disabled:opacity-30 dark:border-white/10 dark:text-[#EAE9E4] dark:hover:bg-white/10"
+                                  >
+                                    <ArrowDown size={14} />
+                                  </button>
+                                </div>
+                              )
                             ) : (
                               <button
                                 type="button"
@@ -736,13 +793,16 @@ export default function AppShell() {
         <EntryEditor
           entryId={selectedEntryId}
           onClose={() => {
-            setSelectedEntryId(null);
-            void loadEntries();
+            closeEntry();
+            void loadEntries({ background: true });
           }}
-          onSaved={loadEntries}
+          onSaved={() => {
+            void loadEntries({ background: true });
+          }}
           onDeleted={() => {
-            setSelectedEntryId(null);
-            void loadEntries();
+            entriesCacheRef.current.clear();
+            closeEntry();
+            void loadEntries({ background: true });
           }}
         />
       )}
