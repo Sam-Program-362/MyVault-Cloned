@@ -704,4 +704,107 @@ class VisualSnapshotTest {
         composeRule.waitForIdle()
         composeRule.onRoot().captureRoboImage("build/outputs/roborazzi/space_create_dialog_light.png")
     }
+
+    private val wideTableMarkdown = """
+        # GFM Wide Multi-Line Table Stress Test
+
+        | Framework | Core Pattern | Detailed Description & Multi-Line Wrapping Check | Example Syntax | Priority | Status |
+        | :--- | :--- | :--- | :--- | :---: | ---: |
+        | **RTF** | Role, Task, Format | Assigns a clear persona (`[Role]`), defines the concrete deliverable (`[Task]`), and locks the exact output shape (`[Format]`) so responses stay scannable across long technical reviews. | `Act as [Role], do [Task], output [Format]` | High | `Verified` |
+        | **CO-STAR** | Context, Objective, Style, Tone, Audience, Response | Structured 6-part prompt matrix built for complex product specs where background constraints, writing register, and target readers all change the final recommendation. | `Context + Objective + Style + Tone` | Medium | `Active` |
+        | **Chain of Verification** | Draft, Question, Verify, Revise | Generates a baseline answer first, writes targeted fact-checking questions against every claim, answers them independently, and reconciles discrepancies before final output. | `Draft -> Questions -> Fact Check -> Final` | High | `Ready` |
+        | **Markdown Renderer** | `TableBlockView` & CSS | Exercises `IntrinsicSize.Min` uniform full-height cells on Android (`104dp-224dp` content-aware widths) and `width: max-content; min-width: 100%` horizontal scrolling on Web without mid-word breaks. | `computeTableColumnWidthsDp(headers, rows)` | Critical | `v1.2.1` |
+        | **Edge Case Row** | Long Unbroken Token | Tests graceful wrapping alongside long identifiers like `InlineCodePillGeometryTest.kt` and `GET /api/media/[id]/file` while keeping short sibling cells top-aligned with crisp 1dp borders. | `src/app/api/media/[id]/file/route.ts` | Low | `100%` |
+    """.trimIndent()
+
+    @Test
+    fun editorWideTableDark() {
+        composeRule.setContent {
+            EntryEditorScreen(
+                entryId = "snap-wide-table-dark",
+                title = "Wide GFM Table Stress Test",
+                content = wideTableMarkdown,
+                coverImage = null,
+                pinned = false,
+                tags = sampleTags.take(2),
+                darkTheme = true,
+                saveState = EditorSaveState.Saved,
+                onTitleChange = {},
+                onContentChange = {},
+                onClose = {},
+                onTogglePin = {},
+                onChooseCover = {},
+                onRemoveCover = {},
+                onAddTag = {},
+                onRemoveTag = {},
+                onImport = {},
+                onDelete = {},
+                accent = Color(0xFF6366F1),
+            )
+        }
+        composeRule.onNodeWithContentDescription("Preview").performClick()
+        composeRule.waitForIdle()
+        composeRule.onRoot().captureRoboImage("build/outputs/roborazzi/editor_wide_table_dark.png")
+    }
+
+    @Test
+    fun editorWideTableLight() {
+        composeRule.setContent {
+            EntryEditorScreen(
+                entryId = "snap-wide-table-light",
+                title = "Wide GFM Table Stress Test",
+                content = wideTableMarkdown,
+                coverImage = null,
+                pinned = false,
+                tags = sampleTags.take(2),
+                darkTheme = false,
+                saveState = EditorSaveState.Saved,
+                onTitleChange = {},
+                onContentChange = {},
+                onClose = {},
+                onTogglePin = {},
+                onChooseCover = {},
+                onRemoveCover = {},
+                onAddTag = {},
+                onRemoveTag = {},
+                onImport = {},
+                onDelete = {},
+                accent = Color(0xFF6366F1),
+            )
+        }
+        composeRule.onNodeWithContentDescription("Preview").performClick()
+        composeRule.waitForIdle()
+        composeRule.onRoot().captureRoboImage("build/outputs/roborazzi/editor_wide_table_light.png")
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w960dp-h900dp-xxhdpi")
+    fun editorWideTableFullDark() {
+        composeRule.setContent {
+            EntryEditorScreen(
+                entryId = "snap-wide-table-full-dark",
+                title = "Wide GFM Table — Full 6-Column View",
+                content = wideTableMarkdown,
+                coverImage = null,
+                pinned = false,
+                tags = sampleTags.take(2),
+                darkTheme = true,
+                saveState = EditorSaveState.Saved,
+                onTitleChange = {},
+                onContentChange = {},
+                onClose = {},
+                onTogglePin = {},
+                onChooseCover = {},
+                onRemoveCover = {},
+                onAddTag = {},
+                onRemoveTag = {},
+                onImport = {},
+                onDelete = {},
+                accent = Color(0xFF6366F1),
+            )
+        }
+        composeRule.onNodeWithContentDescription("Preview").performClick()
+        composeRule.waitForIdle()
+        composeRule.onRoot().captureRoboImage("build/outputs/roborazzi/editor_wide_table_full_dark.png")
+    }
 }
